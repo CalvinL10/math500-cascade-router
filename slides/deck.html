@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cost-Aware Two-Tier Cascade Routing for Mathematical Reasoning</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
+  <script defer src="vendor/katex/auto-render.min.js"></script>
+</head>
+<body>
+<main class="deck">
+  <section class="slide cover" id="slide-1">
+    <header class="cover-header">
+      <p class="section-label">MATH 550 · Mathematical Data Science Capstone · Fall 2026</p>
+      <h1>Cost-Aware Two-Tier Cascade Routing<br>for Mathematical Reasoning</h1>
+      <p class="subtitle">Qwen3-1.7B to Qwen3-8B Inference Allocation on MATH-500 · Zishun Liu · December 2, 2026</p>
+    </header>
+    <div class="slide-body">
+      <p class="headline"><strong>75.4% accuracy at 27.3 s est. serial latency</strong> — 40.5% faster than 8B Direct (78.4%, 45.8 s) by escalating 24.6% of queries.</p>
+      <svg class="schematic cover-diagram" viewBox="0 0 1000 220" role="img" aria-labelledby="cover-flow">
+        <title id="cover-flow">The cascade runs Qwen3-1.7B first and selectively escalates drafts to Qwen3-8B.</title>
+        <defs>
+          <marker id="cover-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0 0L8 4L0 8Z"/>
+          </marker>
+        </defs>
+        <g class="boxes">
+          <rect x="24" y="72" width="233" height="76"/>
+          <rect x="351" y="72" width="266" height="76"/>
+          <rect x="733" y="23" width="243" height="72"/>
+          <rect x="733" y="125" width="243" height="72"/>
+        </g>
+        <g class="connections" marker-end="url(#cover-arrow)">
+          <path d="M257 110H350"/>
+          <path d="M617 110H675V59H732"/>
+          <path d="M617 110H675V161H732"/>
+        </g>
+        <g class="diagram-label" text-anchor="middle">
+          <text x="140" y="104">Qwen3-1.7B</text>
+          <text x="484" y="104">Cost-Aware Router</text>
+          <text x="854" y="54">Keep 1.7B Answer</text>
+          <text x="854" y="156">Qwen3-8B</text>
+        </g>
+        <g class="diagram-detail" text-anchor="middle">
+          <text x="140" y="130">First pass</text>
+          <text x="484" y="130">Truncation and expected utility</text>
+          <text x="854" y="78">No further generation</text>
+          <text x="854" y="180">Escalated queries</text>
+        </g>
+      </svg>
+    </div>
+    <footer class="slide-footer"><span>MATH 550 Final Project · <a href="https://github.com/CalvinL10/math500-cascade-router">github.com/CalvinL10/math500-cascade-router</a></span><span>1 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-2">
+    <header class="slide-header">
+      <p class="section-label">Motivation</p>
+      <h1>Speed–Accuracy Gap &amp; Latency Accounting</h1>
+    </header>
+    <div class="slide-body flow motivation">
+      <table class="booktabs roomy">
+        <thead>
+          <tr><th scope="col">Model</th><th scope="col">Calibrated L4 Speed</th><th scope="col">Mean Output Tokens</th><th scope="col">Est. Serial Latency</th><th scope="col">MATH-500 Accuracy</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Qwen3-1.7B</th><td>67.2 tok/s</td><td>777.4</td><td>11.56 s</td><td>69.0%</td></tr>
+          <tr><th scope="row">Qwen3-8B</th><td>16.6 tok/s</td><td>759.4</td><td>45.82 s</td><td>78.4%</td></tr>
+        </tbody>
+      </table>
+      <div class="equation">
+        $$\widehat{\text{Lat}}(x)=\frac{T_{\text{out}}(x)}{\text{TPS}_{\text{L4}}},\qquad r=\frac{\text{TPS}_{1.7\text{B}}}{\text{TPS}_{8\text{B}}}=4.06.$$
+      </div>
+      <ul class="points">
+        <li>Mean output lengths are similar, but the small model decodes <strong>4.06×</strong> as fast on the calibrated L4.</li>
+        <li>A cascade adds the estimated time for its first pass and any 8B escalation. Raw token totals weight both passes equally.</li>
+        <li>How much of the 8B accuracy can selective escalation recover at a lower estimated latency?</li>
+      </ul>
+    </div>
+    <footer class="slide-footer"><span>MATH 550 Final Project</span><span>2 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-3">
+    <header class="slide-header">
+      <p class="section-label">Baselines</p>
+      <h1>Five Single-Model &amp; Direct Strategies</h1>
+    </header>
+    <div class="slide-body flow">
+      <table class="booktabs strategies">
+        <thead>
+          <tr><th scope="col">Strategy</th><th scope="col">Mode / Decoding</th><th scope="col">Procedure</th><th scope="col">Acc.</th><th scope="col">Est. Latency</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">1.7B Single Pass</th><td>Non-thinking / Greedy</td><td>Generate one solution with a 2,048-token cap.</td><td>69.0%</td><td>11.56 s</td></tr>
+          <tr><th scope="row">1.7B Self-Refine</th><td>Non-thinking / Greedy</td><td>Critique and revise the first draft with 1.7B.</td><td>70.6%</td><td>17.45 s</td></tr>
+          <tr><th scope="row">1.7B Adaptive SC (2→3)</th><td>Non-thinking / Sampling</td><td>Sample twice and add a third path if answers disagree.</td><td>73.8%</td><td>29.01 s</td></tr>
+          <tr><th scope="row">1.7B Thinking (4K cap)</th><td>Thinking / Sampling</td><td>Generate a scratchpad and answer within 4,096 tokens.</td><td>56.8%</td><td>49.02 s</td></tr>
+          <tr><th scope="row">8B Direct</th><td>Non-thinking / Greedy</td><td>Generate one solution directly with 8B.</td><td>78.4%</td><td>45.82 s</td></tr>
+        </tbody>
+      </table>
+      <div class="columns equal under-rule">
+        <article>
+          <h2>Greedy vs. Sampling</h2>
+          <p>Greedy decoding takes the highest-probability token. Sampling yields distinct solution paths for self-consistency (SC) voting.</p>
+        </article>
+        <article>
+          <h2>Non-Think vs. Thinking Mode</h2>
+          <p>Both modes can write step-by-step solutions. Thinking mode generates a separate scratchpad that counts toward the output cap.</p>
+        </article>
+      </div>
+    </div>
+    <footer class="slide-footer"><span>MATH 550 Final Project</span><span>3 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-4">
+    <header class="slide-header">
+      <p class="section-label">Diagnostics</p>
+      <h1>Why Single-Model Test-Time Scaling Hits a Ceiling</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns chart-text difficulty">
+        <figure>
+          <img src="assets/fig2ab_slide.png" alt="Accuracy and truncation across methods and difficulty levels">
+          <figcaption>Truncation explains much of the difference across strategies and difficulty levels.</figcaption>
+        </figure>
+        <div class="stack">
+          <article><h2>Self-Refine</h2><p>Corrected <strong>0 / 102</strong> completed errors. The entire <strong>+1.6 pp</strong> gain came from finishing eight cut-off drafts.</p></article>
+          <article><h2>Thinking (4K cap)</h2><p><strong>42.2%</strong> truncated (34.8% in <span class="mono-syntax">&lt;think&gt;</span>, 7.4% in the answer body). Completed outputs reached 98.3% accuracy.</p></article>
+          <article><h2>Adaptive SC</h2><p>Reached <strong>73.8%</strong> at <strong>29.0 s</strong> estimated serial latency.</p></article>
+        </div>
+      </div>
+      <p class="closing">These results motivate treating truncation as a separate routing decision.</p>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b6">→ Backup B6 (Cases &amp; Grader)</a><span>4 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-5">
+    <header class="slide-header">
+      <p class="section-label">Method</p>
+      <h1>Two-Tier Cost-Aware Cascade Policy</h1>
+    </header>
+    <div class="slide-body flow policy">
+      <svg class="schematic policy-diagram" viewBox="0 0 1160 218" role="img" aria-labelledby="policy-flow">
+        <title id="policy-flow">Rescue truncated drafts first. Evaluate completed drafts by predicted net gain minus latency cost.</title>
+        <defs>
+          <marker id="policy-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M0 0L8 4L0 8Z"/>
+          </marker>
+        </defs>
+        <g class="boxes">
+          <rect x="10" y="72" width="207" height="74"/>
+          <rect x="290" y="72" width="293" height="74"/>
+          <rect x="720" y="12" width="430" height="82"/>
+          <rect x="720" y="124" width="430" height="82"/>
+        </g>
+        <g class="connections" marker-end="url(#policy-arrow)">
+          <path d="M217 109H289"/>
+          <path d="M583 109H637V53H719"/>
+          <path d="M583 109H637V165H719"/>
+        </g>
+        <g class="diagram-label" text-anchor="middle">
+          <text x="113" y="116">1.7B First Pass</text>
+          <text x="436" y="116">Truncated at 2,048 tokens?</text>
+          <text x="935" y="46" class="tier-one">Tier 1 · Always Escalate to 8B</text>
+          <text x="935" y="158" class="tier-two">Tier 2 · Score Completed Draft</text>
+        </g>
+        <g class="diagram-detail" text-anchor="middle">
+          <text x="677" y="42">Yes</text>
+          <text x="677" y="154">No</text>
+          <text x="935" y="72">Truncated answers score 0</text>
+          <text x="935" y="184">Escalate iff Sλ(x) ≥ τ</text>
+        </g>
+      </svg>
+      <div class="equation">
+        $$S_\lambda(x)=\underbrace{\big(\hat{p}_8(z_x)-\hat{p}_{17}(z_x)\big)}_{\text{Expected Net Gain: }P(\text{8B fixes})-P(\text{8B breaks})}-\underbrace{\lambda\cdot\widehat{\text{Lat}}_8(z_x)}_{\text{Latency Penalty}}.$$
+      </div>
+      <ul class="points">
+        <li><strong>Lexicographic priority.</strong> Tier 1 takes precedence. Tier 2 ranks completed drafts by expected net gain less the latency penalty.</li>
+        <li><strong>Confidence gate.</strong> The comparison policy ranks by $1-\hat{p}_{17}$. The utility also accounts for likely 8B success and cost.</li>
+        <li><strong>Validation lock.</strong> Select $\lambda$ and the threshold $\tau$ on Validation, then freeze them before Test.</li>
+      </ul>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b2">→ Backup B2 (λ Sensitivity)</a><span>5 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-6">
+    <header class="slide-header">
+      <p class="section-label">Method</p>
+      <h1>Zero-Leakage Protocol, Features &amp; Estimators</h1>
+    </header>
+    <div class="slide-body flow">
+      <ol class="timeline" aria-label="Disjoint data splits in order">
+        <li><strong>Train · 600</strong><span>Fit the tabular models.</span></li>
+        <li><strong>Validation · 200</strong><span>Select calibration, penalty, and threshold.</span></li>
+        <li><strong>Test · MATH-500, 500</strong><span>Evaluate the frozen policy.</span></li>
+      </ol>
+      <div class="columns equal">
+        <article>
+          <h2>Six Observable Routing Features</h2>
+          <p class="note">No ground truth or difficulty labels enter the router.</p>
+          <ol class="points">
+            <li>Mean token log-probability</li>
+            <li>Minimum token log-probability</li>
+            <li>Answer-span log-probability inside <span class="mono-syntax">\boxed{...}</span></li>
+            <li>Output token count</li>
+            <li>Clean completion and valid boxed answer</li>
+            <li>Prompt token count, available before generation</li>
+          </ol>
+        </article>
+        <article>
+          <h2>Lightweight Tabular Estimators</h2>
+          <ul class="points">
+            <li>Two logistic regressions estimate $\hat p_{17}$ and $\hat p_8$.</li>
+            <li>Ridge regression estimates $\widehat{\text{Lat}}_8$ from predicted output length (Test Pearson $r=0.85$).</li>
+            <li>Minimum Validation ECE selected uncalibrated $\hat p_{17}$ and 5-fold isotonic calibration for $\hat p_8$.</li>
+            <li>Random forest and histogram gradient boosting showed no reliable gain on 600 training rows.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b4">→ Backup B4 (Calibration &amp; Weights)</a><span>6 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-7">
+    <header class="slide-header">
+      <p class="section-label">Results</p>
+      <h1>Main Cost–Accuracy Tradeoff</h1>
+    </header>
+    <div class="slide-body flow chart-summary">
+      <figure class="wide-plot pareto-plot"><img src="assets/fig1_pareto_slide.png" alt="Accuracy versus estimated latency and raw output tokens"></figure>
+      <div class="triptych under-rule">
+        <article><h2>Estimated Serial Latency</h2><p><strong>75.4% in 27.3 s.</strong> The cascade reduces estimated latency by 40.5% versus 8B Direct (78.4%, 45.8 s), trading 3.0 pp of accuracy.</p></article>
+        <article><h2>Raw Output Tokens</h2><p>Running 1.7B first uses <strong>36.7% more tokens</strong> (1,038 vs. 759). 8B Direct dominates in token space. The 4.06× decoding gap reverses the latency ranking.</p></article>
+        <article><h2>Matched Escalations (<i>k</i> = 123)</h2><p>The router saves <strong>5.59 s/query</strong> versus Naive ConfGate (27.3 vs. 32.9 s), with 75.4% versus 74.0% accuracy.</p></article>
+      </div>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b3">→ Backup B3 (GPU Speed Ratio)</a><span>7 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-8">
+    <header class="slide-header">
+      <p class="section-label">Diagnostics</p>
+      <h1>Error Structure &amp; Selective Skip</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns chart-text deciles">
+        <figure><img src="assets/fig3D_decile_slide.png" alt="Model accuracy and escalation rates by confidence decile, with mean 8B output tokens"></figure>
+        <div class="stack">
+          <article>
+            <h2>Rescue Varies Within Low Confidence</h2>
+            <p>Replacing 1.7B with 8B lifts accuracy from <strong>0% to 38%</strong> in decile 1. In decile 2, accuracy rises from <strong>22% to 26%</strong> and 8B averages 1,447 tokens.</p>
+          </article>
+          <article>
+            <h2>Asymmetric Predictability</h2>
+            <p>Test AUC is <strong>0.89</strong> for detecting 1.7B errors and <strong>0.65</strong> for predicting an 8B rescue among those errors.</p>
+          </article>
+          <article class="case">
+            <h2>Selective Skip Case: MATH-500 #731</h2>
+            <p>1.7B confidence of 6.3% triggers ConfGate. The router predicts 8.9% 8B success and 108 s latency, so it skips escalation. In replay, 8B fails after an estimated 86 s.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b4">→ Backup B4 (Calibration &amp; Weights)</a><span>8 / 10</span></footer>
+  </section>
+
+  <section class="slide" id="slide-9">
+    <header class="slide-header">
+      <p class="section-label">Results</p>
+      <h1>Paired Statistical Verification</h1>
+    </header>
+    <div class="slide-body flow chart-summary statistics">
+      <figure class="wide-plot stat-plot">
+        <img src="assets/fig4_stat_slide.png" alt="Marginal intervals and paired accuracy differences">
+        <figcaption>Holm-Bonferroni adjusted across 13 pre-specified exact McNemar tests (9 primary Router @Val 20% comparisons plotted, with 4 auxiliary comparisons summarized in <a href="#slide-b5">Backup B5</a>).</figcaption>
+      </figure>
+      <div class="triptych under-rule">
+        <article><h2>Why Pair the Tests?</h2><p>Marginal intervals summarize each method. McNemar’s test uses discordant outcomes on the same questions, so it can detect differences even when marginal intervals overlap.</p></article>
+        <article><h2>Four Holm-Significant Gains</h2><p>The router improves over Single Pass, Self-Refine, Thinking 4K, and Truncation-Only (<strong>+2.4 pp</strong>, $p_H=0.038$).</p></article>
+        <article><h2>Unresolved Accuracy Differences</h2><p>The paired tests did not separate the router from ConfGate, Adaptive SC, or 8B Direct (−3.0 pp, $p=0.067$, 95% CI [−6.0, 0.0] pp).</p></article>
+      </div>
+    </div>
+    <footer class="slide-footer"><a href="#slide-b5">→ Backup B5 (Full Comparison)</a><span>9 / 10</span></footer>
+  </section>
+
+  <section class="slide summary" id="slide-10">
+    <header class="slide-header">
+      <p class="section-label">Conclusion</p>
+      <h1>Validation Generalization, Scope &amp; Conclusions</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns summary-columns">
+        <article>
+          <h2>Val 20% Cutoff</h2>
+          <table class="booktabs summary-table">
+            <thead><tr><th scope="col">Policy</th><th scope="col">Val (<i>n</i> = 200)</th><th scope="col">Test (<i>n</i> = 500)</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Truncation-Only</th><td>73.0% (22.3 s)</td><td>73.0% (22.3 s)</td></tr>
+              <tr><th scope="row">Cost-Aware Router</th><td>73.0% (26.1 s)</td><td><strong>75.4%</strong> (27.3 s)</td></tr>
+              <tr><th scope="row">Naive ConfGate</th><td><strong>75.0%</strong> (29.7 s)</td><td>73.2% (28.9 s)</td></tr>
+            </tbody>
+          </table>
+          <ul class="points">
+            <li><strong>Val and Test.</strong> Truncation rescue adds 4.0–4.5 pp. The router saves 3.58 s on Val and 1.62 s on Test versus Val-locked ConfGate.</li>
+            <li><strong>Test-only lift.</strong> Tier 2 adds 2.4 pp on Test and zero net correct on Val. Latency is an offline calibrated serial estimate.</li>
+          </ul>
+        </article>
+        <div class="stack">
+          <article>
+            <h2>Core Conclusions</h2>
+            <ol class="points">
+              <li>Deterministic truncation rescue and cost-aware ranking improve the observed tradeoff relative to single-model scaling.</li>
+              <li>Calibrated latency captures the tradeoff that raw tokens obscure.</li>
+            </ol>
+          </article>
+          <article>
+            <h2>Future Work</h2>
+            <ul class="points">
+              <li>Measure online dual-model serving latency and KV-cache memory overhead.</li>
+              <li>Test larger token budgets and semantic perturbations such as GSM-Symbolic.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+      <nav class="backup-nav" aria-label="Backup slides">
+        <a href="#slide-b1">B1 · Val vs. Test</a>
+        <a href="#slide-b2">B2 · λ Sensitivity</a>
+        <a href="#slide-b3">B3 · GPU Speed Ratio</a>
+        <a href="#slide-b4">B4 · Calibration &amp; Weights</a>
+        <a href="#slide-b5">B5 · Full Comparison</a>
+        <a href="#slide-b6">B6 · Cases &amp; Grader</a>
+      </nav>
+    </div>
+    <footer class="slide-footer"><span>MATH 550 Final Project · <a href="https://github.com/CalvinL10/math500-cascade-router">github.com/CalvinL10/math500-cascade-router</a></span><span>10 / 10</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b1">
+    <header class="slide-header">
+      <p class="section-label">Validation</p>
+      <h1>Val-Locked Operating Points</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns locked-points">
+        <figure>
+          <table class="booktabs dense">
+            <thead>
+              <tr><th scope="col">Policy</th><th scope="col">Val Target</th><th scope="col">Val Acc. (<i>k</i>)</th><th scope="col">Val s</th><th scope="col">Test Acc. (<i>k</i>)</th><th scope="col">Test s</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">1.7B Single Pass</th><td>—</td><td>68.5% (0)</td><td>12.30</td><td>69.0% (0)</td><td>11.56</td></tr>
+              <tr><th scope="row">8B Direct</th><td>—</td><td>83.5% (200)</td><td>48.00</td><td>78.4% (500)</td><td>45.82</td></tr>
+              <tr><th scope="row">Truncation-Only</th><td>—</td><td>73.0% (22)</td><td>22.29</td><td>73.0% (53)</td><td>22.31</td></tr>
+              <tr class="group-start"><th scope="row">Cost-Aware Router</th><td>12%</td><td>73.0% (24)</td><td>22.57</td><td>73.4% (70)</td><td>23.47</td></tr>
+              <tr class="focus-row"><th scope="row">Cost-Aware Router</th><td>20%</td><td>73.0% (40)</td><td>26.09</td><td>75.4% (123)</td><td>27.28</td></tr>
+              <tr><th scope="row">Cost-Aware Router</th><td>30%</td><td>76.5% (60)</td><td>30.07</td><td>75.8% (166)</td><td>30.66</td></tr>
+              <tr><th scope="row">Cost-Aware Router</th><td>50%</td><td>77.5% (100)</td><td>36.14</td><td>76.8% (284)</td><td>39.16</td></tr>
+              <tr class="group-start"><th scope="row">Naive ConfGate</th><td>12%</td><td>73.0% (24)</td><td>23.13</td><td>73.0% (57)</td><td>23.10</td></tr>
+              <tr><th scope="row">Naive ConfGate</th><td>20%</td><td>75.0% (40)</td><td>29.67</td><td>73.2% (92)</td><td>28.90</td></tr>
+              <tr><th scope="row">Naive ConfGate</th><td>30%</td><td>76.5% (60)</td><td>37.20</td><td>75.2% (153)</td><td>36.26</td></tr>
+              <tr><th scope="row">Naive ConfGate</th><td>50%</td><td>79.5% (100)</td><td>47.17</td><td>76.6% (240)</td><td>44.71</td></tr>
+              <tr class="group-start"><th scope="row">Pre-Gen Direct</th><td>12%</td><td>70.0% (25)</td><td>18.36</td><td>70.8% (65)</td><td>18.34</td></tr>
+              <tr><th scope="row">Pre-Gen Direct</th><td>20%</td><td>71.5% (41)</td><td>23.09</td><td>72.6% (109)</td><td>22.95</td></tr>
+              <tr><th scope="row">Pre-Gen Direct</th><td>30%</td><td>74.5% (60)</td><td>27.02</td><td>73.6% (170)</td><td>28.29</td></tr>
+              <tr><th scope="row">Pre-Gen Direct</th><td>50%</td><td>78.5% (102)</td><td>34.44</td><td>76.4% (284)</td><td>36.34</td></tr>
+            </tbody>
+          </table>
+          <figcaption><i>k</i> counts queries sent to 8B. Seconds are estimated serial latency per query.</figcaption>
+        </figure>
+        <div class="stack">
+          <article>
+            <h2>Tier-2 Outcomes at Val 20%</h2>
+            <p><strong>Validation.</strong> Of 18 completed drafts sent to 8B, one improved and one worsened (0 net).</p>
+            <p><strong>Test.</strong> Of 70 completed drafts sent to 8B, 14 improved and two worsened (+12 net). Tier 1 added another 20 net correct from 53 escalations.</p>
+          </article>
+          <article>
+            <h2>8×5-Fold Dev CV</h2>
+            <p>At the 20% budget on 800 development items, the fixed logistic/logistic proxy reached 74.31% versus 74.09% with truncation plus random fill (+0.22 ± 0.55 pp across folds). The logistic/isotonic configuration reached 74.28% at 24.9 s.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-6">Slide 6</a></span><span>Backup B1</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b2">
+    <header class="slide-header">
+      <p class="section-label">Sensitivity</p>
+      <h1>Latency Penalty × Escalation Budget</h1>
+    </header>
+    <div class="slide-body flow chart-summary">
+      <figure class="wide-plot sensitivity-plot"><img src="assets/S1_lambda_budget_slide.png" alt="Validation and Test accuracy over penalty and escalation-rate grids"></figure>
+      <div class="columns equal under-rule">
+        <article>
+          <h2>Validation Objective</h2>
+          <p>LatAUAC is the Area Under the Accuracy vs. Estimated Latency Curve. It ranges from <strong>0.7651 to 0.7680</strong> on the plotted grid $\lambda\in[0,0.005]$.</p>
+        </article>
+        <article>
+          <h2>Test Sensitivity</h2>
+          <p>At the Val 20% target, Test accuracy stays between <strong>75.0% and 75.6%</strong> for $\lambda\in[0,0.002]$.</p>
+        </article>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-5">Slide 5</a></span><span>Backup B2</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b3">
+    <header class="slide-header">
+      <p class="section-label">Sensitivity</p>
+      <h1>Hardware Speed-Ratio Stress Test</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns chart-text speed-ratio">
+        <figure><img src="assets/S2_throughput_ratio_slide.png" alt="Estimated latency for the router, 8B Direct, and Adaptive SC over throughput ratios"></figure>
+        <div class="stack">
+          <article>
+            <h2>Calibrated L4 Ratio</h2>
+            <p>$r=\text{TPS}_{1.7\text{B}}/\text{TPS}_{8\text{B}}=4.06$. The paired-bootstrap 95% CI is <strong>[4.04, 4.09]</strong>.</p>
+          </article>
+          <article>
+            <h2>Crossover Band</h2>
+            <p>The router has lower estimated serial latency than both 8B Direct and Adaptive SC for <strong>$1.56&lt;r&lt;4.50$</strong> (rounded bounds).</p>
+          </article>
+          <article>
+            <h2>Outside the Band</h2>
+            <p>Below the lower crossover, 8B Direct is faster. Above the upper crossover, 1.7B Adaptive SC is faster.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-7">Slide 7</a></span><span>Backup B3</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b4">
+    <header class="slide-header">
+      <p class="section-label">Diagnostics</p>
+      <h1>Model Calibration &amp; Linear Weights</h1>
+    </header>
+    <div class="slide-body flow diagnostic-plots">
+      <div class="columns equal">
+        <figure>
+          <div class="panel"><span>(A)</span><img src="assets/fig3b_slide.png" alt="Calibration reliability on Validation and Test, with a p17 Test bin-count strip"></div>
+          <figcaption>The gray bars show $\hat p_{17}$ Test bin counts. Error bars are ±1 binomial standard error.</figcaption>
+        </figure>
+        <figure>
+          <div class="panel"><span>(B)</span><img src="assets/fig3c_slide.png" alt="Standardized logistic-regression weights for 1.7B and 8B correctness"></div>
+          <figcaption>8B weights are from the base logistic regression before isotonic calibration.</figcaption>
+        </figure>
+      </div>
+      <div class="columns equal under-rule">
+        <article><h2>Calibration Selection</h2><p>Val/Test ECE is 0.038/0.024 for uncalibrated $\hat p_{17}$ and 0.086/0.059 for 5-fold isotonic $\hat p_8$.</p></article>
+        <article><h2>Coefficient Scope</h2><p>Standardized coefficients describe associations among correlated features. The deployed $\hat p_8$ averages five calibrated predictions.</p></article>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-6">Slide 6</a></span><span>Backup B4</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b5">
+    <header class="slide-header">
+      <p class="section-label">Results</p>
+      <h1>Complete 19-Configuration Comparison</h1>
+    </header>
+    <div class="slide-body flow full-comparison">
+      <table class="booktabs dense full-width">
+        <thead>
+          <tr><th scope="col">Method</th><th scope="col">Dispatch</th><th scope="col">8B (%)</th><th scope="col">Acc. (%)</th><th scope="col">Correct</th><th scope="col">Trunc. (%)</th><th scope="col">Mean Tokens</th><th scope="col">Est. Serial s</th><th scope="col">Amort. Batch s</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Qwen3-1.7B Single Pass</th><td>Single</td><td>0.0</td><td>69.00</td><td>345</td><td>10.6</td><td>777.4</td><td>11.56</td><td>0.562</td></tr>
+          <tr><th scope="row">Truncation-Only Fallback (1.7B → 8B)</th><td>Cascade</td><td>10.6</td><td>73.00</td><td>365</td><td>5.4</td><td>955.5</td><td>22.31</td><td>0.825</td></tr>
+          <tr><th scope="row">1.7B Self-Refine</th><td>Single</td><td>0.0</td><td>70.60</td><td>353</td><td>0.4</td><td>1,173.1</td><td>17.45</td><td>1.180</td></tr>
+          <tr><th scope="row">1.7B Adaptive SC (2→3 paths)</th><td>Single</td><td>0.0</td><td>73.80</td><td>369</td><td>5.0</td><td>1,950.6</td><td>29.01</td><td>1.125</td></tr>
+          <tr><th scope="row">1.7B 3-Path Majority SC</th><td>Single</td><td>0.0</td><td>73.80</td><td>369</td><td>5.0</td><td>2,310.5</td><td>34.36</td><td>1.460</td></tr>
+          <tr><th scope="row">1.7B Thinking (4K cap)</th><td>Single</td><td>0.0</td><td>56.80</td><td>284</td><td>42.2</td><td>3,151.1</td><td>49.02</td><td>3.726</td></tr>
+          <tr class="group-start"><th scope="row">Pre-Gen Direct Router (prompt length, Val 20%)</th><td>Direct</td><td>21.8</td><td>72.60</td><td>363</td><td>10.6</td><td>757.2</td><td>22.95</td><td>0.973</td></tr>
+          <tr><th scope="row">Pre-Gen Direct Router (prompt length, Val 30%)</th><td>Direct</td><td>34.0</td><td>73.60</td><td>368</td><td>10.6</td><td>758.4</td><td>28.29</td><td>1.202</td></tr>
+          <tr class="group-start"><th scope="row">Naive ConfGate (Val 20%)</th><td>Cascade</td><td>18.4</td><td>73.20</td><td>366</td><td>8.2</td><td>1,064.7</td><td>28.90</td><td>1.017</td></tr>
+          <tr><th scope="row">Naive ConfGate (Matched k = 123)</th><td>Cascade</td><td>24.6</td><td>74.00</td><td>370</td><td>8.8</td><td>1,130.6</td><td>32.88</td><td>1.170</td></tr>
+          <tr><th scope="row">Hurdle Router with Truncation Priority (Val 20%)</th><td>Cascade</td><td>24.4</td><td>75.40</td><td>377</td><td>5.6</td><td>1,036.0</td><td>27.17</td><td>1.153</td></tr>
+          <tr class="group-start"><th scope="row">Cost-Aware Router (Val 12%)</th><td>Cascade</td><td>14.0</td><td>73.40</td><td>367</td><td>5.4</td><td>974.7</td><td>23.47</td><td>0.905</td></tr>
+          <tr class="focus-row"><th scope="row">Cost-Aware Router (Val 20%)</th><td>Cascade</td><td>24.6</td><td>75.40</td><td>377</td><td>5.6</td><td>1,037.9</td><td>27.28</td><td>1.158</td></tr>
+          <tr><th scope="row">Cost-Aware Router (Val 25%)</th><td>Cascade</td><td>29.6</td><td>76.00</td><td>380</td><td>5.6</td><td>1,072.1</td><td>29.35</td><td>1.281</td></tr>
+          <tr><th scope="row">Cost-Aware Router (Val 30%)</th><td>Cascade</td><td>33.2</td><td>75.80</td><td>379</td><td>5.6</td><td>1,093.8</td><td>30.66</td><td>1.371</td></tr>
+          <tr><th scope="row">Cost-Aware Router (Val 40%)</th><td>Cascade</td><td>43.4</td><td>75.60</td><td>378</td><td>6.2</td><td>1,161.8</td><td>34.76</td><td>1.618</td></tr>
+          <tr><th scope="row">Cost-Aware Router (Val 50%)</th><td>Cascade</td><td>56.8</td><td>76.80</td><td>384</td><td>6.4</td><td>1,234.6</td><td>39.16</td><td>1.950</td></tr>
+          <tr class="group-start"><th scope="row">Qwen3-8B Direct</th><td>Direct</td><td>100.0</td><td>78.40</td><td>392</td><td>9.6</td><td>759.4</td><td>45.82</td><td>2.453</td></tr>
+          <tr><th scope="row">100% Cascade (1.7B → 8B)</th><td>Cascade</td><td>100.0</td><td>78.40</td><td>392</td><td>9.6</td><td>1,536.7</td><td>57.38</td><td>3.015</td></tr>
+        </tbody>
+      </table>
+      <div class="table-notes">
+        <p><strong>Amort. Batch s</strong> is the mean logged per-query share of batched generation time.</p>
+        <p><strong>Four auxiliary Holm tests.</strong> Router (Val 12%) vs. 1.7B Single Pass. Router (Val 30%) vs. 3-Path Majority SC. Self-Refine vs. Single Pass on all 500 items and on the 447 completed first passes.</p>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-9">Slide 9</a></span><span>Backup B5</span></footer>
+  </section>
+
+  <section class="slide backup" id="slide-b6">
+    <header class="slide-header">
+      <p class="section-label">Evaluation</p>
+      <h1>Audited Symbolic Grader &amp; Qualitative Cases</h1>
+    </header>
+    <div class="slide-body flow">
+      <div class="columns equal audit-cases">
+        <article>
+          <h2>Symbolic Grader Audit</h2>
+          <p>The four-state grader classifies every completion as correct, wrong, invalid format, or truncated.</p>
+          <div class="audit-count"><strong>5,100</strong> completions audited</div>
+          <ul class="points">
+            <li>Repairs changed 25 labels from wrong to correct across eight problems (4 Dev completions and 21 Test completions). The audit found zero false positives.</li>
+            <li>A relaxed-format sensitivity check yielded 5 additional Train completions scored correct, 0 on Val, and 11 on Test.</li>
+          </ul>
+        </article>
+        <div class="stack">
+          <article>
+            <h2>MATH-500 #1512 · Self-Refine False Confirmation</h2>
+            <p>The correct answer is $7\pi$. The 1.7B model finishes with $33\pi$, and its self-critique endorses that answer. The cost-aware router escalates the completed draft, and 8B returns $7\pi$.</p>
+          </article>
+          <article>
+            <h2>MATH-500 #203 · Tier-1 Truncation Rescue</h2>
+            <p>On this Level 3 problem, 1.7B reaches the 2,048-token cap. Tier 1 escalates, and 8B gives the correct answer, <strong>14</strong>, in 1,496 tokens.</p>
+          </article>
+        </div>
+      </div>
+    </div>
+    <footer class="slide-footer"><span><a href="#slide-10">← Summary (Slide 10)</a> <span class="nav-divider">|</span> <a href="#slide-4">Slide 4</a></span><span>Backup B6</span></footer>
+  </section>
+</main>
+
+<script>
+  window.addEventListener("DOMContentLoaded", () => {
+    renderMathInElement(document.querySelector(".deck"), {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false }
+      ],
+      throwOnError: true
+    });
+    window.__katexReady = true;
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,595 @@
+@import url("vendor/fonts/inter/400.css");
+@import url("vendor/fonts/inter/500.css");
+@import url("vendor/fonts/inter/600.css");
+@import url("vendor/fonts/inter/700.css");
+@import url("vendor/fonts/ibm-plex-mono/400.css");
+
+:root {
+  --ink: #1f2328;
+  --muted: #4a515a;
+  --rule: #c7ccd2;
+  --crimson: #a40e26;
+  --navy: #0550ae;
+}
+
+@page {
+  size: 1280px 720px;
+  margin: 0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #e9ebee;
+  color: var(--ink);
+  font: 400 21px/1.42 Inter, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, p, figure, ol, ul {
+  margin: 0;
+}
+
+a {
+  color: var(--navy);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+strong {
+  font-weight: 700;
+}
+
+.deck {
+  display: grid;
+  justify-content: center;
+  gap: 20px;
+  padding: 20px 0;
+}
+
+.slide {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 17px;
+  width: 1280px;
+  height: 720px;
+  padding: 38px 56px 27px;
+  background: #fff;
+}
+
+.slide-header,
+.cover-header {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 15px;
+}
+
+.section-label {
+  margin-bottom: 7px;
+  color: var(--crimson);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.slide h1 {
+  font-size: 41px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.032em;
+}
+
+.slide h2 {
+  margin-bottom: 5px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.slide-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  border-top: 1px solid var(--rule);
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.slide-footer > :last-child {
+  white-space: nowrap;
+}
+
+.slide-footer a {
+  text-decoration: none;
+}
+
+.nav-divider {
+  margin: 0 8px;
+  color: var(--rule);
+}
+
+.cover {
+  padding-top: 56px;
+}
+
+.cover h1 {
+  margin: 15px 0 19px;
+  font-size: 62px;
+  line-height: 1.06;
+}
+
+.cover .section-label {
+  font-size: 19px;
+}
+
+.cover .subtitle {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 19px;
+}
+
+.cover .slide-body {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: 5px;
+}
+
+.headline {
+  font-size: 19px;
+  line-height: 1.38;
+}
+
+.headline strong {
+  color: var(--crimson);
+}
+
+.schematic {
+  display: block;
+  width: 100%;
+  margin: 0 auto;
+  fill: var(--ink);
+}
+
+.cover-diagram {
+  width: 92%;
+  max-height: 260px;
+}
+
+.policy-diagram {
+  max-height: 218px;
+}
+
+.boxes {
+  fill: white;
+  stroke: #616873;
+  stroke-width: 1.2px;
+}
+
+.connections {
+  fill: none;
+  stroke: #616873;
+  stroke-width: 1.5px;
+}
+
+.schematic marker {
+  fill: #616873;
+}
+
+.diagram-label {
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.diagram-detail {
+  fill: var(--muted);
+  font-size: 17px;
+}
+
+.tier-one {
+  fill: var(--crimson);
+}
+
+.tier-two {
+  fill: var(--navy);
+}
+
+.flow {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: 24px;
+}
+
+.slide-body > *,
+.columns > *,
+.triptych > * {
+  min-width: 0;
+}
+
+.columns,
+.triptych {
+  display: grid;
+  gap: 32px;
+  align-items: start;
+}
+
+.equal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chart-text {
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+  align-items: center;
+}
+
+.triptych {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  font-size: 17px;
+  line-height: 1.37;
+}
+
+.triptych h2 {
+  font-size: 19px;
+}
+
+.under-rule {
+  border-top: 1px solid var(--rule);
+  padding-top: 13px;
+}
+
+.stack {
+  display: grid;
+  gap: 23px;
+}
+
+.stack article > p + p {
+  margin-top: 9px;
+}
+
+.points {
+  padding-left: 1.2em;
+}
+
+article > .points {
+  margin-top: 9px;
+}
+
+.points li + li {
+  margin-top: 8px;
+}
+
+.booktabs {
+  width: 100%;
+  border-block: 2px solid var(--ink);
+  border-collapse: collapse;
+  font-size: 19px;
+  line-height: 1.27;
+}
+
+.booktabs :is(th, td) {
+  padding: 11px 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.booktabs tr > :first-child {
+  text-align: left;
+}
+
+.booktabs thead {
+  border-bottom: 1px solid var(--ink);
+}
+
+.booktabs thead th {
+  font-weight: 600;
+}
+
+.booktabs tbody th {
+  font-weight: 500;
+}
+
+.booktabs .group-start {
+  border-top: 1px solid var(--rule);
+}
+
+.booktabs .focus-row :is(th, td) {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.roomy :is(th, td) {
+  padding-block: 16px;
+}
+
+.strategies :is(th, td):nth-child(2),
+.strategies :is(th, td):nth-child(3) {
+  text-align: left;
+}
+
+.strategies td:nth-child(3) {
+  white-space: normal;
+}
+
+.strategies :is(th, td) {
+  padding-block: 11px;
+}
+
+.strategies + .columns {
+  font-size: 19px;
+}
+
+.equation {
+  font-size: 22px;
+  text-align: center;
+}
+
+.equation .katex-display {
+  margin: 0;
+}
+
+.motivation {
+  gap: 36px;
+}
+
+.mono-syntax {
+  font-family: "IBM Plex Mono", Consolas, monospace;
+  font-size: 0.92em;
+}
+
+figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+figcaption, .note {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.closing {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  font-weight: 500;
+}
+
+.difficulty {
+  grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr);
+  font-size: 19px;
+}
+
+.policy {
+  gap: 22px;
+  font-size: 19px;
+}
+
+.timeline {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 25px;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline li {
+  border-top: 2px solid var(--ink);
+  padding-top: 11px;
+}
+
+.timeline strong,
+.timeline span {
+  display: block;
+}
+
+.timeline span {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.chart-summary {
+  gap: 12px;
+}
+
+.wide-plot img {
+  width: 100%;
+  object-fit: contain;
+}
+
+.pareto-plot img {
+  height: 345px;
+}
+
+.stat-plot img {
+  height: 272px;
+}
+
+.stat-plot figcaption {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 14.5px;
+}
+
+.statistics .triptych {
+  font-size: 15.5px;
+  line-height: 1.32;
+}
+
+.statistics .triptych h2 {
+  font-size: 17.5px;
+}
+
+.statistics .under-rule {
+  padding-top: 9px;
+}
+
+.deciles {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  font-size: 20px;
+}
+
+.deciles img {
+  max-height: 494px;
+  object-fit: contain;
+}
+
+.case {
+  border-left: 1px solid var(--rule);
+  padding-left: 15px;
+}
+
+.summary-columns {
+  grid-template-columns: minmax(0, 1.21fr) minmax(0, 1fr);
+  font-size: 19px;
+}
+
+.summary-table {
+  margin-bottom: 15px;
+  font-size: 17px;
+}
+
+.summary-table :is(th, td) {
+  padding: 10px 9px;
+}
+
+.backup-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 17px;
+  border-top: 1px solid var(--rule);
+  padding-top: 13px;
+  font-size: 16px;
+}
+
+.backup-nav a {
+  text-decoration: none;
+}
+
+.locked-points {
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  align-items: center;
+  font-size: 18px;
+}
+
+.dense {
+  font-size: 16px;
+  line-height: 1.16;
+}
+
+.dense :is(th, td) {
+  padding: 4px 10px;
+}
+
+.sensitivity-plot img {
+  height: 356px;
+}
+
+.speed-ratio img {
+  max-height: 487px;
+  object-fit: contain;
+}
+
+.panel {
+  position: relative;
+}
+
+.panel > span {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.panel img {
+  width: 100%;
+  height: 318px;
+  object-fit: contain;
+}
+
+.diagnostic-plots {
+  gap: 10px;
+  font-size: 16px;
+}
+
+.diagnostic-plots figcaption {
+  margin-top: 4px;
+  font-size: 14.5px;
+}
+
+.diagnostic-plots .under-rule {
+  padding-top: 9px;
+}
+
+.diagnostic-plots .columns {
+  gap: 23px;
+}
+
+.full-comparison {
+  gap: 7px;
+}
+
+.full-width {
+  font-size: 14.5px;
+  line-height: 1.12;
+}
+
+.full-width :is(th, td) {
+  padding: 2.5px 8px;
+}
+
+.full-width :is(th, td):nth-child(2) {
+  text-align: left;
+}
+
+.table-notes {
+  font-size: 13.5px;
+  line-height: 1.28;
+}
+
+.table-notes p + p {
+  margin-top: 2px;
+}
+
+.audit-cases {
+  gap: 47px;
+}
+
+.audit-count {
+  margin: 18px 0 9px;
+  color: var(--crimson);
+  font-size: 23px;
+}
+
+.audit-count strong {
+  font-size: 36px;
+}
+
+@media print {
+  body {
+    background: #fff;
+    print-color-adjust: exact;
+  }
+
+  .deck {
+    display: block;
+    padding: 0;
+  }
+
+  .slide {
+    break-after: page;
+  }
+
+  .slide:last-child {
+    break-after: auto;
+  }
+}
