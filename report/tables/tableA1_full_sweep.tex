@@ -1,0 +1,25 @@
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+Configuration & Mode & Esc. (\%) & Acc. (\%) & Corr. & Mean Tok. & Serial (s) & Batch (s) \\
+\midrule
+Qwen3-1.7B Single Pass & single & 0.0 & 69.00 & 345 & 777.4 & 11.56 & 0.562 \\
+Truncation-Only Fallback (Tier 1) & cascade & 10.6 & 73.00 & 365 & 955.5 & 22.31 & 0.825 \\
+1.7B Self-Refine & single & 0.0 & 70.60 & 353 & 1,173.1 & 17.45 & 1.180 \\
+1.7B Adaptive SC (2$\to$3 paths) & single & 0.0 & 73.80 & 369 & 1,950.6 & 29.01 & 1.125 \\
+1.7B 3-Path Majority SC & single & 0.0 & 73.80 & 369 & 2,310.5 & 34.36 & 1.460 \\
+1.7B Thinking (4K cap) & single & 0.0 & 56.80 & 284 & 3,151.1 & 49.02 & 3.726 \\
+Pre-Gen Direct (prompt len., Val 20\%) & direct & 21.8 & 72.60 & 363 & 757.2 & 22.95 & 0.973 \\
+Pre-Gen Direct (prompt len., Val 30\%) & direct & 34.0 & 73.60 & 368 & 758.4 & 28.29 & 1.202 \\
+Naive ConfGate (Val 20\%) & cascade & 18.4 & 73.20 & 366 & 1,064.7 & 28.90 & 1.017 \\
+Naive ConfGate (matched $k=123$) & cascade & 24.6 & 74.00 & 370 & 1,130.6 & 32.88 & 1.170 \\
+Hurdle + Tier-1 Priority (Val 20\%) & cascade & 24.4 & 75.40 & 377 & 1,036.0 & 27.17 & 1.153 \\
+Cost-Aware Router (Val 12\%) & cascade & 14.0 & 73.40 & 367 & 974.7 & 23.47 & 0.905 \\
+\textbf{Cost-Aware Router (Ours, Val 20\%)} & cascade & 24.6 & 75.40 & 377 & 1,037.9 & 27.28 & 1.158 \\
+Cost-Aware Router (Val 25\%) & cascade & 29.6 & 76.00 & 380 & 1,072.1 & 29.35 & 1.281 \\
+Cost-Aware Router (Val 30\%) & cascade & 33.2 & 75.80 & 379 & 1,093.8 & 30.66 & 1.371 \\
+Cost-Aware Router (Val 40\%) & cascade & 43.4 & 75.60 & 378 & 1,161.8 & 34.76 & 1.618 \\
+Cost-Aware Router (Val 50\%) & cascade & 56.8 & 76.80 & 384 & 1,234.6 & 39.16 & 1.950 \\
+Qwen3-8B Direct & direct & 100.0 & 78.40 & 392 & 759.4 & 45.82 & 2.453 \\
+100\% Cascade (1.7B $\to$ 8B) & cascade & 100.0 & 78.40 & 392 & 1,536.7 & 57.38 & 3.015 \\
+\bottomrule
+\end{tabular}

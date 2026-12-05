@@ -1,0 +1,17 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Comparison (Router @Val 20\% vs.\ Baseline) & $\Delta$Acc (pp) & 95\% CI (pp) & $\Delta$Lat (s) & $n_{10}/n_{01}$ & Raw $p$ & Holm $p_H$ \\
+\midrule
+vs. 1.7B Single Pass & $+6.40$ & $[+4.20,\, +8.80]$ & $+15.72$ & 34/2 & $1.94\times 10^{-8}$ & \textbf{$2.33\times 10^{-7}$} \\
+vs. Truncation-Only (Tier 1) & $+2.40$ & $[+1.00,\, +4.00]$ & $+4.97$ & 14/2 & 0.0042 & \textbf{0.0376} \\
+vs. 1.7B Self-Refine & $+4.80$ & $[+2.40,\, +7.20]$ & $+9.84$ & 32/8 & 0.0002 & \textbf{0.0018} \\
+vs. 1.7B Thinking (4K) & $+18.60$ & $[+14.40,\, +22.80]$ & $-21.73$ & 110/17 & $7.39\times 10^{-18}$ & \textbf{$9.60\times 10^{-17}$} \\
+vs. Pre-Gen Direct (Val 20\%) & $+2.80$ & $[+0.40,\, +5.20]$ & $+4.34$ & 25/11 & 0.0288 & 0.1729 \\
+vs. 1.7B Adaptive SC (2$\to$3) & $+1.60$ & $[-1.80,\, +5.00]$ & $-1.73$ & 42/34 & 0.4222 & 0.9912 \\
+vs. Naive ConfGate (Val 20\%) & $+2.20$ & $[+0.60,\, +4.00]$ & $-1.62$ & 15/4 & 0.0192 & 0.1345 \\
+vs. Naive ConfGate (matched $k=123$) & $+1.40$ & $[-0.60,\, +3.40]$ & $-5.59$ & 17/10 & 0.2478 & 0.9912 \\
+vs. Qwen3-8B Direct & $-3.00$ & $[-6.00,\, +0.00]$ & $-18.54$ & 22/37 & 0.0674 & 0.3372 \\
+vs. Random Direct (equal lat.) & $+2.09$ & $[+0.21,\, +3.87]$ & $+0.00$ & --- & --- & --- \\
+vs. Random Cascade (equal lat.) & $+3.18$ & $[+1.38,\, +4.94]$ & $+0.00$ & --- & --- & --- \\
+\bottomrule
+\end{tabular}

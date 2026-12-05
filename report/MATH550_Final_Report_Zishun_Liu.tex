@@ -1,0 +1,496 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{placeins}
+\usepackage[font=small,labelfont=bf,skip=5pt]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!65!black,citecolor=blue!65!black,urlcolor=blue!65!black]{hyperref}
+\usepackage{graphicx}
+
+\graphicspath{{figures/},{report/figures/}}
+\allowdisplaybreaks[1]
+\setcounter{secnumdepth}{2}
+
+% Header and footer
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textbf{MATH 550 Final Project} --- Cost-Aware Cascade Routing on MATH-500}
+\chead{}
+\rhead{\small Page \thepage\ of \pageref{LastPage}}
+\cfoot{}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \rhead{\small Page \thepage\ of \pageref{LastPage}}%
+}
+
+% Clean academic spacing (matching MATH 550 HW3/HW4 and course lecture notes)
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.2pt plus 0.6pt minus 0.4pt}
+\setlist[itemize]{topsep=2.5pt, itemsep=2pt, parsep=0pt, leftmargin=1.4em}
+\setlist[enumerate]{topsep=2.5pt, itemsep=2pt, parsep=0pt, leftmargin=1.4em}
+\setlength{\abovedisplayskip}{5pt plus 1.5pt minus 1pt}
+\setlength{\belowdisplayskip}{5pt plus 1.5pt minus 1pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.08}
+
+% Math macros
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\one}{\bm{1}}
+\newcommand{\Lat}{\widehat{\mathrm{Lat}}}
+
+% Auto-generated numerical macros (zero hand-typed experimental values)
+\input{tables/report_values.tex}
+
+\begin{document}
+
+% =============================================================================
+% TITLE BLOCK
+% =============================================================================
+\begin{center}
+  {\Large\textbf{Cost-Aware Two-Tier Cascade Routing for Mathematical Reasoning:}}\\[4pt]
+  {\large\textbf{Calibrated Latency Tradeoffs and Mechanism Diagnostics on MATH-500}}\\[8pt]
+  \textbf{Zishun Liu} \quad $\cdot$ \quad Instructor: Prof.\ Xiaohui Chen\\
+  \small USC MATH 550: Modern Applied Statistics (Fall 2026) \quad $\cdot$ \quad December 2026\\
+  \small Code, data splits, cached completions, tests, slides, and report: \url{https://github.com/CalvinL10/math500-cascade-router}
+\end{center}
+
+\vspace{-3pt}
+\hrule
+\vspace{8pt}
+
+% =============================================================================
+% ABSTRACT
+% =============================================================================
+\begin{abstract}
+\noindent
+Allocating test-time compute across language models requires weighing solution accuracy against wall-clock latency rather than raw token volume alone. Under Direction~4 of the MATH~550 capstone, we investigate when a fast small model (Qwen3-1.7B, $\accSmall\%$ accuracy at $\latSmall\,\mathrm{s}$ calibrated NVIDIA L4 serial latency) should keep its initial draft, spend additional single-model compute, or escalate to a stronger model (Qwen3-8B, $\accLarge\%$ at $\latLarge\,\mathrm{s}$, $\speedRatio\times$ slower per token) on MATH-500 ($n=500$). Using disjoint $600/200$ training and validation splits from $\text{MATH} \setminus \text{MATH-500}$ and an audited four-state symbolic grader, we first diagnose single-model ceilings: greedy self-refinement corrects $0/\srCompletedWrongN$ completed errors, while 4,096-token thinking mode truncates on $\thinkTruncPct\%$ of problems despite $\thinkCompAcc\%$ accuracy when finished. We then introduce a two-tier lexicographic cascade that escalates truncated drafts (Tier~1) and scores completed drafts by calibrated expected accuracy gain minus predicted 8B decoding latency (Tier~2). At the validation-locked $20\%$ target ($\escRouterCount$ test escalations), the router reaches $\accRouter\%$ accuracy in $\latRouter\,\mathrm{s}$, cutting estimated serial latency by $\latSavePct\%$ relative to Qwen3-8B Direct while using $\tokIncPct\%$ more raw tokens. Exact McNemar tests with 13-test Holm--Bonferroni correction confirm gains over single-pass, self-refinement, thinking-4K, and truncation-only baselines ($p_H \le 0.0376$), and the router saves $5.59\,\mathrm{s}$/query over confidence-only gating at matched escalation count. Diagnostics explain both the gains and their boundary: detecting 1.7B failures is straightforward ($\mathrm{AUC}=\aucSmall$), whereas ranking rescueable $(Y_{1.7}=0, Y_8=1)$ pairs without ground-truth error labels is harder ($\mathrm{AUC}=\aucRescueNet$ across MATH-500), yielding stable Tier-1 gains across splits and split-sensitive Tier-2 margins inside an analytical speed-ratio window of $\rCritLarge < r < \rCritSC$.
+\end{abstract}
+
+% =============================================================================
+% SECTION 1: MOTIVATION & COST ACCOUNTING
+% =============================================================================
+\section{Problem Motivation and Wall-Clock Cost Accounting}
+\label{sec:motivation}
+
+Test-time compute scaling gives a frozen language model multiple ways to spend extra effort on hard math problems: critiquing and revising its own draft~\cite{madaan2023selfrefine}, sampling multiple candidate solutions for majority voting~\cite{wang2023selfconsistency}, extending internal reasoning traces~\cite{deepseek2025r1}, or delegating difficult queries to a larger model~\cite{chen2023frugalgpt,ong2025routellm}. Applying any of these policies uniformly wastes computation on easy questions while still failing on problems that exceed a small model's capability. Following Direction~4 of the MATH~550 project specification, this study asks a concrete operational question: \emph{given frozen Qwen3-1.7B and Qwen3-8B models~\cite{qwen2025qwen3} evaluated on competition mathematics (MATH-500), can lightweight tabular estimators trained on observable features of a fast initial draft allocate inference time more effectively than single-model scaling, prompt-only direct routing, or confidence-only escalation?}
+
+Answering this question cleanly requires separating \emph{wall-clock decoding time} from \emph{raw token counts}. On MATH-500, Qwen3-1.7B and Qwen3-8B produce nearly identical response lengths ($\tokSmall$ vs.\ $\tokLarge$ mean output tokens), yet their single-request ($\mathrm{BS}=1$) decoding speeds on an NVIDIA L4 GPU differ by a factor of $r = \tpsSmall / \tpsLarge = \speedRatio$ (95\% paired bootstrap CI $[\speedRatioLo, \speedRatioHi]$). Evaluating inference policies purely by unweighted token totals treats one 1.7B token as equally expensive as one 8B token and reverses the real latency ranking.
+
+We therefore track three distinct cost quantities across all experiments:
+\begin{enumerate}
+  \item \textbf{Calibrated serial latency (primary metric):} Using $25$ L4 $\mathrm{BS}=1$ timing runs across $10$ disjoint pilot prompts, we map generated output tokens $T_{\mathrm{out}}(x)$ directly to interactive wall-clock decoding time,
+  \begin{equation}
+    \Lat_{\mathrm{serial}}(x) = \frac{T_{\mathrm{out}}(x)}{\mathrm{TPS}_{\mathrm{L4}}},
+    \label{eq:serial-lat}
+  \end{equation}
+  with $\mathrm{TPS}_{\mathrm{L4}} = \tpsSmall\,\mathrm{tok/s}$ ($\msSmall\,\mathrm{ms/tok}$) for 1.7B non-thinking, $\tpsLarge\,\mathrm{tok/s}$ ($\msLarge\,\mathrm{ms/tok}$) for 8B non-thinking, and $\tpsThink\,\mathrm{tok/s}$ for 1.7B thinking mode.
+  \item \textbf{Raw output tokens:} The unweighted token sum $T_{\mathrm{out}}(x)$, reported side-by-side to expose where token-count and wall-clock rankings diverge.
+  \item \textbf{Amortized batch time:} Wall-clock throughput during batched offline generation divided by batch size, reported in Appendix Table~\ref{tab:full-sweep} to separate offline batch jobs from interactive serving.
+\end{enumerate}
+
+\textbf{Pre-generation direct dispatch vs.\ post-generation cascade.}
+Commercial serving stacks often route queries from prompt features \emph{before} running any generator~\cite{ong2025routellm}. Let $I(x) \in \{0,1\}$ indicate sending problem $x$ to Qwen3-8B. A \emph{pre-generation direct router} incurs the convex-combination cost
+\begin{equation}
+  C_{\mathrm{pre}}(x) = \big(1 - I(x)\big)\,C_{1.7}(x) + I(x)\,C_8(x),
+  \label{eq:cost-pre}
+\end{equation}
+whereas a \emph{post-generation cascade} always executes Qwen3-1.7B first so the controller can inspect draft length, formatting, and token log-probabilities, paying the additive cost
+\begin{equation}
+  C_{\mathrm{cas}}(x) = C_{1.7}(x) + I(x)\,C_8(x).
+  \label{eq:cost-cas}
+\end{equation}
+Equations~\eqref{eq:cost-pre}--\eqref{eq:cost-cas} immediately explain what we term the \emph{Token Paradox}. Because $\E[T_{1.7}] = \tokSmall > \tokLarge = \E[T_8]$, the condition $\E[T_{1.7}] > (1 - \E[I])\E[T_8]$ holds at every escalation rate, so any cascade policy generates strictly more raw output tokens on average than running 8B directly. In wall-clock serial latency, however, the upfront 1.7B draft costs only $\latSmall\,\mathrm{s}$ versus $\latLarge\,\mathrm{s}$ for 8B, so an informative post-generation signal can yield large latency savings whenever escalation stays selective. We evaluate both dispatch regimes directly under their exact cost equations.
+
+% =============================================================================
+% SECTION 2: DATA, PROTOCOLS & GRADER AUDIT
+% =============================================================================
+\section{Data Splits, Decoding Protocols, and Verifiable Grading}
+\label{sec:setup}
+
+\textbf{Zero-leakage splits.}
+All test evaluations use the standard 500-problem MATH-500 benchmark~\cite{hendrycks2021math,lightman2024verify}, spanning seven mathematical subjects and difficulty Levels~1--5. From the remaining $12{,}000$ problems in $\text{MATH} \setminus \text{MATH-500}$ (verified to have zero ID or whitespace/case-normalized prompt overlap with MATH-500), we construct difficulty-stratified disjoint splits using fixed seed $550$: a \textbf{Train split} ($n=600$) for fitting probability and token-length estimators, a \textbf{Validation split} ($n=200$) for choosing probability calibration, latency penalty $\lambda$, and escalation thresholds $\tau$, and $25$ $\mathrm{BS}=1$ timing runs across $10$ disjoint pilot prompts ($10$ paired prompts for 1.7B and 8B non-thinking, plus $5$ of those prompts for 1.7B thinking, with zero overlap with Train, Validation, or Test) for L4 speed measurement. Held-out MATH-500 labels never enter model fitting, calibration selection, or threshold tuning.
+
+\textbf{Five cached generation protocols.}
+To study single-model scaling and cross-model routing on identical questions, we cache completions from frozen Qwen3-1.7B and Qwen3-8B in bfloat16 on an NVIDIA L4 GPU under five fixed protocols summarized in Table~\ref{tab:protocols}: (i) \emph{1.7B Single Pass} (non-thinking template, greedy $T=0$, $2{,}048$-token cap, storing token log-probabilities); (ii) \emph{1.7B Self-Refine} (greedy two-stage critique up to $512$ tokens followed by revision up to $2{,}048$ tokens conditioned on the first pass); (iii) \emph{1.7B Adaptive Self-Consistency ($2 \to 3$ paths)} (sampling two independent paths at $T=0.7$, top-$p=0.8$, top-$k=20$, $2{,}048$-token cap, and invoking a third path only when the first two normalized answers disagree); (iv) \emph{1.7B Thinking (4K cap)} (thinking template enabled with \texttt{<think>...</think>} scratchpad, recommended $T=0.6$, top-$p=0.95$, top-$k=20$, capped at $4{,}096$ new tokens); and (v) \emph{8B Direct} (non-thinking, greedy $T=0$, $2{,}048$-token cap).
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Calibrated NVIDIA L4 $\mathrm{BS}=1$ decoding speeds (tok/s) and MATH-500 ($n=500$) baseline performance across the five fixed generation protocols.}
+  \label{tab:protocols}
+  \small
+  \setlength{\tabcolsep}{3.6pt}
+  \input{tables/table1_protocols.tex}
+\end{table}
+
+\textbf{Four-state symbolic grader and parser repair.}
+Every completion is classified into one of four mutually exclusive states: \texttt{correct}, \texttt{wrong}, \texttt{invalid} ($0$ across all splits), or \texttt{truncated} (reaching the token cap without an EOS stop token, or leaving \texttt{<think>} unclosed in thinking mode, scored $0$). Auditing all $5{,}100$ gradeable completions across Train ($1{,}200$), Validation ($400$), and Test ($3{,}500$) uncovered two generic SymPy/regex false negatives: (1) unrestricted thousands-comma stripping corrupted interval unions such as $(2,12) \cup (12,102)$ into $(12102)$, and (2) generic backslash cleanup destroyed \texttt{\textbackslash\textbackslash} row breaks inside \texttt{\textbackslash begin\{pmatrix\}} column vectors before matrix parsing. Restricting comma removal to standalone numeric scalars and parsing matrix environments prior to general cleanup flipped $\regradeTotal$ completions ($\regradeTrain$ Train, $\regradeVal$ Validation, $\regradeTest$ Test) from \texttt{wrong} to \texttt{correct} with zero false positives (examples in Appendix~\ref{app:traces}). All routers, tables, and statistical tests in this report are computed end-to-end under the repaired grader.
+
+% =============================================================================
+% SECTION 3: ANALYSIS I - SINGLE-MODEL SCALING LIMITS
+% =============================================================================
+\section{Analysis I: Why Single-Model Test-Time Scaling Hits a Ceiling}
+\label{sec:single-model}
+
+Before designing a cross-model router, we examine whether extra test-time compute inside Qwen3-1.7B alone can close the $9.40$-percentage-point accuracy gap to Qwen3-8B Direct ($\accSmall\%$ vs.\ $\accLarge\%$). Figure~\ref{fig:single-model} breaks down outcomes across strategies and difficulty levels, revealing three distinct failure modes that motivate selective cross-model escalation.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1.0\linewidth]{fig1_single_model_diagnostics.pdf}
+  \caption{Single-model test-time scaling diagnostics on MATH-500 ($n=500$). (a)~Outcome and truncation decomposition across the five fixed protocols. (b)~Accuracy by problem difficulty (Levels~1--5) alongside the Thinking-4K truncation rate.}
+  \label{fig:single-model}
+\end{figure}
+
+\textbf{Greedy self-refinement does not repair completed errors.}
+Overall accuracy rises modestly from $\accSmall\%$ to $\accSR\%$ under 1.7B Self-Refine ($+1.60\,\mathrm{pp}$, raw McNemar $p=0.0078$, Holm $p_H=0.0625$, at $+5.89\,\mathrm{s}$ latency). Decomposing by first-pass completion state, however, shows that self-critique never repairs a completed mistake: across all $\srCompletedN$ problems where the first pass finished cleanly ($345$ correct, $\srCompletedWrongN$ wrong), Self-Refine left every extracted answer string unchanged, fixing $0/\srCompletedWrongN$ completed errors (two-sided exact 95\% binomial upper bound $\srExactUB\%$, $0$ right-to-wrong regressions) while falsely confirming $\srNoErrWrongN/\srCompletedWrongN$ wrong solutions as error-free. Its entire $+8$-problem gain came from finishing $\srTruncFixedN/\srTruncN$ drafts that had truncated in the first pass. Under greedy single-model review without an external verifier, asking 1.7B to grade its own completed work exhibits strong confirmation bias.
+
+\textbf{Thinking mode is highly accurate when finished, but degrades sharply under a 4K token budget.}
+When 1.7B Thinking completes inside the $4{,}096$-token cap, its conditional accuracy reaches $\thinkCompAcc\%$ ($\thinkCompCorr/\thinkCompN$, only $5$ completed wrong answers across all of MATH-500). Yet $\thinkTruncPct\%$ of problems ($\thinkTruncN/500$) exhaust the cap before producing a boxed answer: $\thinkUnclosedN$ remain trapped inside an unclosed \texttt{<think>} block, and another $\thinkBodyTruncN$ close \texttt{</think>} but truncate in the final write-up. As Figure~\ref{fig:single-model}(b) shows, truncation climbs steeply on Levels~4--5, pulling overall accuracy down to $\accThink\%$ at $\latThink\,\mathrm{s}$, which is slower and $21.60\,\mathrm{pp}$ less accurate than Qwen3-8B Direct. Unbudgeted scratchpads are effective on easy-to-medium problems, but under a fixed 4K ceiling they spend the most time precisely where they return zero reward.
+
+\textbf{Adaptive self-consistency helps, yet approaches 8B latency with half the gain.}
+Early-stopping $2 \to 3$ self-consistency stops after two agreeing paths on $\scStopTwoPct\%$ of queries ($320$ right, $24$ agreed-wrong). Because a third path cannot overturn a 2-of-2 agreement, adaptive stopping achieves exact parity with full 3-path majority voting ($\accSC\%$; oracle $\mathrm{pass}@3 = \scPassThree\%$) while cutting $\scTokSavePct\%$ of generated tokens ($1{,}950.6$ vs.\ $2{,}310.5$). Even so, its estimated serial latency ($\latSC\,\mathrm{s}$) already consumes $63.3\%$ of Qwen3-8B Direct's latency while remaining $4.60\,\mathrm{pp}$ below 8B accuracy.
+
+Together, these diagnostics establish two design principles: (1) truncation is a structural zero-reward failure that should be separated from continuous uncertainty, and (2) once a fast draft struggles, escalating selectively to a stronger model is a more promising use of serial wall-clock time than burning extra tokens inside 1.7B.
+
+\FloatBarrier
+
+% =============================================================================
+% SECTION 4: PROPOSED METHOD
+% =============================================================================
+\section{Proposed Method: Two-Tier Cost-Aware Cascade Router}
+\label{sec:method}
+
+To connect tabular statistical modeling with frozen language models, we design a lightweight post-generation controller that observes only the prompt and the Qwen3-1.7B first pass. The architecture directly separates deterministic structural fallback from learned cost--benefit scoring.
+
+\subsection{Lexicographic Two-Tier Escalation Policy}
+\label{sec:policy}
+
+Given a problem $x$ and its 1.7B draft, let $I_{\mathrm{trunc}}(x) \in \{0,1\}$ indicate whether generation hit the $2{,}048$-token cap without an EOS stop token, and let $z_x \in \R^6$ denote the online feature vector extracted from the prompt and draft. Under our verifiable grading contract, truncated drafts deterministically receive reward $Y_{1.7}(x) = 0$, whereas completed drafts have continuous uncertainty over both $Y_{1.7}(x)$ and $Y_8(x)$. Mixing both regimes inside a single uncalibrated score conflates guaranteed failure with noisy confidence. We therefore use a \textbf{lexicographic two-tier policy}:
+\begin{enumerate}
+  \item \textbf{Tier~1 (Deterministic truncation fallback):} If $I_{\mathrm{trunc}}(x) = 1$, escalate unconditionally to Qwen3-8B.
+  \item \textbf{Tier~2 (Learned expected net utility on completed drafts):} If $I_{\mathrm{trunc}}(x) = 0$, score the query by predicted accuracy gain minus a linear penalty on predicted 8B decoding latency,
+  \begin{equation}
+    S_\lambda(x) = \underbrace{\big(\hat{p}_8(z_x) - \hat{p}_{17}(z_x)\big)}_{\widehat{\E}[Y_8 - Y_{1.7} \mid z_x]} - \lambda\,\Lat_8(z_x),
+    \qquad
+    \Lat_8(z_x) = \frac{\widehat{T}_8(z_x)}{\mathrm{TPS}_{8\mathrm{B}}},
+    \label{eq:router-score}
+  \end{equation}
+  and escalate if and only if $S_\lambda(x) \ge \tau_\beta$.
+\end{enumerate}
+
+Equation~\eqref{eq:router-score} has two direct properties. First, by linearity of expectation,
+\[
+  \E[Y_8 - Y_{1.7} \mid z_x] = \Prob(Y_8 = 1 \mid z_x) - \Prob(Y_{1.7} = 1 \mid z_x)
+  = \Prob(\text{8B fixes} \mid z_x) - \Prob(\text{8B breaks} \mid z_x)
+\]
+holds \emph{exactly without assuming conditional independence} between 1.7B and 8B correctness. Second, unlike a \textbf{Naive Confidence Gate} ($1 - \hat{p}_{17}(z_x)$) that blindly escalates the lowest-confidence problems even when 8B will also fail slowly, $S_\lambda(x)$ suppresses queries with low $\hat{p}_8(z_x)$ or high predicted 8B latency $\Lat_8(z_x)$. In implementation, Tier~1 precedence is encoded by adding a constant offset $+10 \cdot I_{\mathrm{trunc}}(x)$ above the bounded Tier-2 score range, which guarantees that all truncated drafts escalate first at every evaluated Validation target ($\beta \ge 12\%$, above the $11.0\%$ Validation truncation rate); our \emph{Truncation-Only Fallback} ablation isolates the exact contribution of Tier~1 from Tier~2.
+
+\subsection{Observable Features, Calibrated Estimators, and Validation Locking}
+\label{sec:estimators}
+
+All estimators are fit strictly on the $600$-problem Train split using six online features $z_x \in \R^6$ that never access problem difficulty, subject, ID, or ground-truth answers:
+\begin{enumerate}
+  \item \texttt{mean\_token\_logprob}: mean log-probability across all generated 1.7B tokens;
+  \item \texttt{min\_token\_logprob}: minimum token log-probability (weakest reasoning step);
+  \item \texttt{answer\_logprob}: mean log-probability inside the extracted \texttt{\textbackslash boxed\{...\}} span;
+  \item \texttt{output\_length}: generated 1.7B output length $T_{1.7}(x)$;
+  \item \texttt{format\_valid}: binary indicator for a well-formed boxed answer; and
+  \item \texttt{question\_length}: prompt token count (also used alone for the Pre-Gen Direct baseline).
+\end{enumerate}
+
+\textbf{Probability heads and calibration.}
+We fit standardized $\ell_2$-regularized logistic regressions ($C=1.0$) for $\hat{p}_{17}(z_x) = \widehat{\Prob}(Y_{1.7}=1 \mid z_x)$ and $\hat{p}_8(z_x) = \widehat{\Prob}(Y_8=1 \mid z_x)$. Because subtracting $\hat{p}_8 - \hat{p}_{17}$ requires comparable probability scales, we compare three candidates fit inside Train (uncalibrated, 5-fold Platt scaling, and 5-fold isotonic regression) and select each head's calibrator strictly by minimum Expected Calibration Error (ECE) on Validation ($n=200$). Validation selects \emph{uncalibrated} logistic regression for $\hat{p}_{17}$ ($\text{Val ECE}=\eceSmallVal$, $\text{Test ECE}=\eceSmallTest$) and \emph{5-fold isotonic calibration} for $\hat{p}_8$ ($\text{Val ECE}=\eceLargeVal$, $\text{Test ECE}=\eceLargeTest$).
+
+\textbf{8B latency regressor and threshold freezing.}
+Predicted 8B output length $\widehat{T}_8(z_x)$ is fit via standardized Ridge regression ($\alpha=\ridgeAlpha$, clipped to $[100, 2{,}048]$ tokens), achieving strong held-out correlation with actual 8B output length on MATH-500 (Pearson $r = \predTokCorr$). We sweep $\lambda \in \{0, 0.0005, 0.001, 0.0015, 0.002\}\,\mathrm{s}^{-1}$ on Validation by normalized Area Under the Accuracy--Latency Curve ($\mathrm{LatAUAC}$), selecting $\lambda^* = \bestLambda\,\mathrm{s}^{-1}$ ($\mathrm{Val\ LatAUAC} = \bestValAUAC$). For any target validation escalation budget $\beta \in \{0.12, 0.20, 0.25, 0.30, 0.40, 0.50\}$, the decision threshold $\tau_\beta$ is frozen at the $(1-\beta)$ quantile of Validation scores; our primary operating point is $\beta = 0.20$ ($\tau_{0.20} = \tauTwenty$, escalating $40/200$ Validation queries).
+
+\textbf{Why regularized linear models on $n=600$.}
+With $600$ training problems and $6$ correlated continuous features, regularized linear estimators control variance and avoid overfitting. In the checked-in two-stage ablation, \emph{Hurdle + Tier-1 Priority} (fitting a separate completed-draft 1.7B head alongside deterministic truncation fallback) matches the deployed six-feature linear router at $\accRouter\%$ accuracy and $27.17\,\mathrm{s}$ estimated serial latency (Appendix Table~\ref{tab:full-sweep}).
+
+% =============================================================================
+% SECTION 5: ANALYSIS II - MAIN RESULTS & STATISTICAL VERIFICATION
+% =============================================================================
+\section{Analysis II: Cost--Accuracy Tradeoff and Statistical Verification}
+\label{sec:results}
+
+\subsection{Pareto Latency Gains vs.\ the Raw-Token Reversal}
+\label{sec:pareto}
+
+On held-out MATH-500 ($n=500$), the validation-locked Cost-Aware Router ($\beta=0.20$, $\tau_{0.20}=\tauTwenty$) escalates $\escRouterCount$ queries ($\escRouterPct\%$) to Qwen3-8B and reaches \textbf{$\accRouter\%$ accuracy at $\latRouter\,\mathrm{s}$ estimated serial latency} (Table~\ref{tab:main}). Relative to Qwen3-8B Direct ($\accLarge\%$, $\latLarge\,\mathrm{s}$), this recovers $\gapRecPct\%$ of the 1.7B-to-8B accuracy gap while cutting estimated serial wall-clock time by \textbf{$\latSavePct\%$} ($-18.54\,\mathrm{s}$/query) for an explicit $-3.00\,\mathrm{pp}$ accuracy tradeoff.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Primary MATH-500 ($n=500$) comparison across single-model baselines, pre-generation direct routing, naive confidence gating, and our validation-locked two-tier router. Exhaustive 19-configuration results including amortized batch time appear in Appendix Table~\ref{tab:full-sweep}.}
+  \label{tab:main}
+  \small
+  \setlength{\tabcolsep}{3.6pt}
+  \input{tables/table2_main_comparison.tex}
+\end{table}
+
+Figure~\ref{fig:pareto} contrasts the exact same policies under calibrated serial latency (panel~a) and raw output tokens (panel~b), directly illustrating the Token Paradox derived in Section~\ref{sec:motivation}:
+\begin{itemize}
+  \item \textbf{Serial latency frontier (Figure~\ref{fig:pareto}a):} Among the single-model, direct, confidence-gate, and cost-aware routing policies plotted in Figure~\ref{fig:pareto}a, our router lies on the empirical Pareto envelope across operating points ($\beta \in \{12\%, 20\%, 25\%, 50\%\}$; in Appendix Table~\ref{tab:full-sweep}, the two-stage Hurdle ablation reaches the same $\accRouter\%$ at $27.17\,\mathrm{s}$). At $\beta=20\%$, it achieves higher accuracy at lower latency than both Naive ConfGate at $\beta=20\%$ ($73.20\%$, $28.90\,\mathrm{s}$) and Pre-Gen Direct at $\beta=30\%$ ($73.60\%$, $28.29\,\mathrm{s}$), and improves on 1.7B Adaptive SC ($73.80\%$, $\latSC\,\mathrm{s}$) in both dimensions.
+  \item \textbf{Raw-token reversal (Figure~\ref{fig:pareto}b):} Measured by unweighted tokens, Qwen3-8B Direct ($\tokLarge$ tokens) strictly dominates every cascade policy. Our router consumes $\tokRouter$ tokens ($+\tokIncPct\%$ over 8B Direct), consisting of $\tokSmall$ upfront 1.7B tokens plus $\tokAddedLarge$ incremental 8B tokens ($\tokEscMeanLarge$ mean 8B tokens across the $\escRouterCount$ escalated items). Pre-Gen Direct avoids the upfront 1.7B pass and stays near $\sim 757$ tokens, making direct dispatch preferable when API billing charges identically per token regardless of model speed, whereas cascades win when serving latency scales with model size.
+\end{itemize}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1.0\linewidth]{fig2_pareto_tradeoff.pdf}
+  \caption{MATH-500 cost--accuracy tradeoffs under fair direct-dispatch and cascade accounting. (a)~In calibrated serial latency, the two-tier router sits on the Pareto frontier and cuts 8B latency by $\latSavePct\%$. (b)~In raw output tokens, 8B Direct dominates all cascades because of the upfront 1.7B draft cost.}
+  \label{fig:pareto}
+\end{figure}
+
+\subsection{Paired Exact McNemar, Holm--Bonferroni, and Bootstrap Verification}
+\label{sec:stats}
+
+Marginal binomial confidence intervals on MATH-500 span roughly $\pm 3.8\,\mathrm{pp}$ because they include shared problem-difficulty variance across all $500$ questions (Figure~\ref{fig:stat-tests}a). Because every strategy is evaluated on the exact same $500$ items, paired hypothesis testing removes item-difficulty noise and isolates policy-level differences. For each comparison, we run two-sided exact McNemar tests on discordant pairs $(n_{10}, n_{01})$ with \textbf{Holm--Bonferroni multiplicity control across the 13-test exact McNemar family} ($9$ primary comparisons in Table~\ref{tab:stats} plus $4$ auxiliary checks summarized in Appendix~\ref{app:sweep}), paired with $5{,}000$-resample percentile bootstrap confidence intervals ($\text{seed}=550$) for both accuracy and latency differences.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1.0\linewidth]{fig3_paired_stat_tests.pdf}
+  \caption{Statistical comparison on MATH-500 ($n=500$). (a)~Marginal accuracy ($\pm 1.96\,\mathrm{SE}$) and estimated serial latency. (b)~Paired accuracy differences ($\Delta\mathrm{Acc}$, 95\% bootstrap CI) and 13-test Holm-adjusted exact McNemar $p$-values for Cost-Aware Router (Val 20\%) against baselines.}
+  \label{fig:stat-tests}
+\end{figure}
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Paired accuracy and latency comparisons for Cost-Aware Router (Val 20\%) on MATH-500 ($n=500$). Exact McNemar $p$-values are adjusted across the 13-test family via Holm--Bonferroni ($p_H < 0.05$ bolded). Equal-latency randomized dispatch baselines report unadjusted paired bootstrap CIs.}
+  \label{tab:stats}
+  \small
+  \resizebox{\linewidth}{!}{\input{tables/table3_stat_tests.tex}}
+\end{table}
+
+The paired tests cleanly divide our empirical claims into three tiers of evidence:
+\begin{enumerate}
+  \item \textbf{Four Holm-significant accuracy improvements:} Cost-Aware Router (Val 20\%) improves over 1.7B Single Pass ($+6.40\,\mathrm{pp}$, $\teTotalFix$ fixes vs.\ $\teTotalBrk$ breaks, $p_H = 2.33 \times 10^{-7}$), 1.7B Self-Refine ($+4.80\,\mathrm{pp}$, $p_H = 0.0018$), 1.7B Thinking 4K ($+18.60\,\mathrm{pp}$ and $-21.73\,\mathrm{s}$, $p_H = 9.60 \times 10^{-17}$), and \textbf{Truncation-Only Fallback} ($+2.40\,\mathrm{pp}$, $\teTierTwoFix$ fixes vs.\ $\teTierTwoBrk$ breaks on completed drafts, $p_H = 0.0376$). The last test confirms that Tier~2 learned utility adds statistically verified held-out accuracy beyond deterministic Tier-1 rescue.
+  \item \textbf{Matched-budget latency savings and equal-latency dispatch wins:} At the exact same escalation budget ($k = \escRouterCount$), the $+1.40\,\mathrm{pp}$ accuracy edge over Naive ConfGate ($75.40\%$ vs.\ $74.00\%$, $p=0.2478$) is not statistically separated, \textbf{but our router cuts estimated serial latency by $5.59\,\mathrm{s}$/query} (95\% paired CI $[-8.53, -2.58]\,\mathrm{s}$) by avoiding slow, low-yield 8B escalations. Holding estimated serial latency fixed at $\latRouter\,\mathrm{s}$, our router beats Random Direct ($45.9\%$ sent directly to 8B, $73.31\%$) by $+2.09\,\mathrm{pp}$ ($[+0.21, +3.87]$) and Random Cascade ($72.22\%$) by $+3.18\,\mathrm{pp}$ ($[+1.38, +4.94]$). Raw accuracy gains over Naive ConfGate at Val~20\% ($+2.20\,\mathrm{pp}$, $p=0.0192$) and Pre-Gen Direct at Val~20\% ($+2.80\,\mathrm{pp}$, $p=0.0288$) do not survive 13-test Holm adjustment ($p_H = 0.1345$ and $0.1729$).
+  \item \textbf{Statistically unresolved accuracy differences:} Accuracy versus 1.7B Adaptive SC ($+1.60\,\mathrm{pp}$, $p=0.4222$; latency $-1.73\,\mathrm{s}$, CI $[-4.25, +0.90]\,\mathrm{s}$) is statistically indistinguishable, though the router uses $46.8\%$ fewer tokens. Against Qwen3-8B Direct ($-3.00\,\mathrm{pp}$, CI $[-6.00, 0.00]\,\mathrm{pp}$, $p=0.0674$), failing to reject equality does \emph{not} establish non-inferiority; we treat this as a $3.0\,\mathrm{pp}$ accuracy reduction traded for a $\latSavePct\%$ latency reduction.
+\end{enumerate}
+
+\FloatBarrier
+
+% =============================================================================
+% SECTION 6: ANALYSIS III - MECHANISM, GENERALIZATION & HARDWARE BOUNDS
+% =============================================================================
+\section{Analysis III: Why Routing Works and Where Its Boundary Lies}
+\label{sec:diagnostics}
+
+\subsection{Asymmetric Predictability and Confidence-Decile Economics}
+\label{sec:deciles}
+
+Figure~\ref{fig:diagnostics} dissects the learned router on MATH-500 and explains both why cost-aware scoring saves $5.59\,\mathrm{s}$/query over confidence gating and why overall accuracy cannot easily approach the $\oracleUnionAcc\%$ oracle union.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.89\linewidth]{fig4_router_diagnostics.pdf}
+  \caption{Router diagnostics on MATH-500. (a)~ROC discrimination for predicting 1.7B correctness. (b)~Calibration reliability curves for $\hat{p}_{17}$ and $\hat{p}_8$ with Test bin counts. (c)~Standardized base logistic regression weights (correlated features). (d)~Empirical 1.7B vs.\ 8B accuracy and mean 8B token cost across ten equal-size deciles ($n=50$) of predicted $\hat{p}_{17}$.}
+  \label{fig:diagnostics}
+\end{figure}
+
+\textbf{Spotting 1.7B errors is easy; ranking 8B rescues without error labels is harder.}
+Post-generation draft features cleanly separate correct from incorrect 1.7B solutions, reaching $\mathrm{AUC} = \aucSmall$, a large jump over pre-generation prompt length ($\mathrm{AUC} = \aucPreGen$, Figure~\ref{fig:diagnostics}a). Both heads remain well calibrated on held-out Test ($\mathrm{ECE}=\eceSmallTest$ for $\hat{p}_{17}$ and $\eceLargeTest$ for $\hat{p}_8$, Figure~\ref{fig:diagnostics}b). Figure~\ref{fig:diagnostics}(c) plots standardized weights from the base logistic regressions (while the deployed $\hat{p}_8$ head averages five fold-calibrated isotonic models over these logits): longer 1.7B outputs predict lower accuracy for both models ($-0.99$ for 1.7B, $-1.19$ for 8B), higher mean log-probability predicts higher accuracy ($+0.66$, $+0.55$), and \texttt{format\_valid} separates 1.7B truncation ($+0.87$) from 8B solvability ($-0.05$). Because these features are strongly correlated, individual weights reflect associative importance rather than isolated causal effects.
+
+By contrast, ranking which test problems will yield an 8B rescue is substantially harder than flagging 1.7B errors: conditioned on the $155$ test problems where 1.7B fails, $\hat{p}_8$ predicts 8B rescue with $\mathrm{AUC} = \aucRescueAll$ (and $\mathrm{AUC} = \aucRescueComp$ among the $102$ completed 1.7B errors), but at inference time $Y_{1.7}$ is unobserved on completed drafts. Across all $500$ test problems, the net-gain score $\hat{p}_8 - \hat{p}_{17}$ ranks rescueable $(Y_{1.7}=0, Y_8=1)$ pairs with $\mathrm{AUC} = \aucRescueNet$ ($\mathrm{AUC} = \aucRescueCompNet$ across the $447$ completed drafts). Because both models share the same Qwen3 family and $2{,}048$-token ceiling, many problems that defeat 1.7B also defeat 8B.
+
+\textbf{Decile~1 vs.\ Decile~2 exposes the selective-skip mechanism.}
+Grouping MATH-500 into ten deciles ($n=50$/bin) by predicted $\hat{p}_{17}$ (Figure~\ref{fig:diagnostics}d) illustrates this difference:
+\begin{itemize}
+  \item \textbf{Decile~1 (truncated drafts, mean $2{,}048$ tokens):} 1.7B accuracy is $0.0\%$, and escalating to 8B jumps accuracy to $38.0\%$ ($+38\,\mathrm{pp}$). Tier~1 captures this entire rescue cleanly.
+  \item \textbf{Decile~2 (predominantly completed low-confidence Level~4--5 drafts; $47/50$ completed, $3$ truncated):} 1.7B scores $22.0\%$ and 8B reaches only $26.0\%$ ($+4\,\mathrm{pp}$ net gain) while averaging $1{,}447$ output tokens ($\sim 87\,\mathrm{s}$). Naive ConfGate escalates Decile~2 heavily simply because $\hat{p}_{17}$ is low.
+\end{itemize}
+Problem \texttt{test/counting\_and\_probability/731} (Level~5 rectangle geometry) illustrates this trade directly: 1.7B finishes in $1{,}909$ tokens with a wrong formula and very low confidence ($\hat{p}_{17}=0.063$). Naive ConfGate escalates it immediately. Our router skips it because it also predicts low 8B success ($\hat{p}_8=0.089$) and extreme 8B decoding latency ($\Lat_8 = 107.6\,\mathrm{s}$). In the cached trace, 8B indeed generates $1{,}423$ tokens ($85.9\,\mathrm{s}$) and still returns a wrong answer, illustrating the wasted compute that accounts for our $5.59\,\mathrm{s}$/query matched-budget latency advantage.
+
+\subsection{Validation-vs.-Test Generalization and Split Sensitivity}
+\label{sec:val-vs-test}
+
+A disciplined evaluation checks whether each mechanism holds on both Validation and Test rather than relying on Test results alone. Table~\ref{tab:val-test} compares locked policies side-by-side across Validation ($n=200$) and held-out Test ($n=500$).
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Generalization of frozen Validation-locked policies across Validation ($n=200$) and held-out Test ($n=500$).}
+  \label{tab:val-test}
+  \small
+  \input{tables/table4_val_vs_test.tex}
+\end{table}
+
+Two patterns appear across both splits: \textbf{Tier-1 truncation rescue} adds $+4.5\,\mathrm{pp}$ on Validation ($\valTierOneNet$ net from $\valTierOneK$ escalations) and $+4.0\,\mathrm{pp}$ on Test ($\teTierOneNet$ net from $\teTierOneK$ escalations, explaining $62.5\%$ of our router's total $+32$-problem Test gain); and \textbf{point-estimate latency is lower than Naive ConfGate} on both Validation ($26.09$ vs.\ $29.67\,\mathrm{s}$, $-3.58\,\mathrm{s}$) and Test ($27.28$ vs.\ $28.90\,\mathrm{s}$, $-1.62\,\mathrm{s}$, paired 95\% CI $[-4.25, +1.03]\,\mathrm{s}$ despite escalating $123$ vs.\ $92$ items), reaching clear statistical separation at matched escalation count $k=123$ ($-5.59\,\mathrm{s}$, CI $[-8.53, -2.58]\,\mathrm{s}$).
+
+By contrast, \textbf{Tier-2 completed-draft accuracy gain is split-sensitive}. On Test, the $\teTierTwoK$ Tier-2 escalations add $+\teTierTwoNet$ net correct ($\teTierTwoFix$ fixes, $\teTierTwoBrk$ breaks; $+2.40\,\mathrm{pp}$). On the smaller Validation split, the $\valTierTwoK$ Tier-2 escalations produce $\valTierTwoNet$ net change ($\valTierTwoFix$ fix, $\valTierTwoBrk$ break), leaving Validation accuracy at $73.0\%$ (behind ConfGate's $75.0\%$ on Validation, though $3.58\,\mathrm{s}$ faster). Repeating $600/200$ stratified splits $30$ times inside the $800$-problem development set (without touching Test) shows that $\mathrm{Val\ LatAUAC}$ varies by only $0.0047$ on average across $\lambda \in [0, 0.002]$, indicating a flat penalty surface where $200$ validation problems cannot sharply distinguish fine $\lambda$ differences (Appendix Figure~\ref{fig:lambda-grid}).
+
+\subsection{Analytical Hardware Speed-Ratio Bounds}
+\label{sec:hardware}
+
+Because our serial latency advantage depends on the throughput gap $r = \mathrm{TPS}_{1.7\mathrm{B}} / \mathrm{TPS}_{8\mathrm{B}}$, we test how sensitive the ranking is to hardware changes. Holding the empirical MATH-500 token counts fixed and holding 8B speed at $\tpsLarge\,\mathrm{tok/s}$, mean serial latency for each policy is an exact function of $r$. Solving for the two crossover boundaries gives
+\begin{align}
+  \Lat_{\mathrm{Router}}(r) < \Lat_{8\mathrm{B}}
+    &\iff r > \frac{\E[T_{1.7}]}{\E[T_8] - \E[I \cdot T_8]} = \rCritLarge, \nonumber \\
+  \Lat_{\mathrm{Router}}(r) < \Lat_{\mathrm{SC}}(r)
+    &\iff r < \frac{\E[T_{\mathrm{SC}}] - \E[T_{1.7}]}{\E[I \cdot T_8]} = \rCritSC.
+  \label{eq:speed-band}
+\end{align}
+As plotted in Figure~\ref{fig:speed-ratio}, our router is simultaneously faster than both 8B Direct and Adaptive SC across the entire interval \textbf{$\rCritLarge < r < \rCritSC$}, which contains our calibrated L4 speed ratio $r = \speedRatio$ ($[\speedRatioLo, \speedRatioHi]$). Below $r = \rCritLarge$, the small model is too slow to amortize its upfront draft; above $r = \rCritSC$, 1.7B becomes so fast that multi-sample single-model voting overtakes cross-model escalation in wall-clock time.
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.82\linewidth]{fig5_speed_ratio_crossover.pdf}
+  \caption{Analytical serial latency of Cost-Aware Router (Val 20\%), 8B Direct, and Adaptive SC as a function of the small-to-large decoding throughput ratio $r$. The router beats both baselines simultaneously inside $\rCritLarge < r < \rCritSC$, containing the observed NVIDIA L4 ratio $r = \speedRatio$.}
+  \label{fig:speed-ratio}
+\end{figure}
+
+\FloatBarrier
+
+% =============================================================================
+% SECTION 7: CONCLUSIONS, LIMITATIONS & REFERENCES
+% =============================================================================
+\section{Conclusions, Limitations, and Future Work}
+\label{sec:conclusions}
+
+\subsection{Key Conclusions}
+
+Returning to the central question of Direction~4 (when a model should accept its draft, spend extra single-model compute, or escalate), our controlled evaluation on MATH-500 supports three concrete takeaways:
+\begin{enumerate}
+  \item \textbf{Single-model test-time compute fails for structural reasons, not just sample size:} Greedy 1.7B Self-Refine fixes $0/\srCompletedWrongN$ completed errors due to confirmation anchoring, while 4K Thinking truncates on $\thinkTruncPct\%$ of queries despite $\thinkCompAcc\%$ conditional accuracy when completed. Separating truncation detection from continuous confidence is essential.
+  \item \textbf{Latency accounting overturns token-only conclusions:} A simple six-feature two-tier linear cascade recovers $\gapRecPct\%$ of the 1.7B-to-8B accuracy gap while cutting calibrated serial latency by $\latSavePct\%$ ($\accRouter\%$ at $\latRouter\,\mathrm{s}$ vs.\ $\accLarge\%$ at $\latLarge\,\mathrm{s}$), even though it generates $\tokIncPct\%$ more raw tokens. Cost-aware scoring also trims $5.59\,\mathrm{s}$/query from naive confidence gating at matched escalation count by skipping slow, low-yield hard problems.
+  \item \textbf{Selective routing is bounded by rescue predictability:} Most of the reliable gain comes from Tier-1 truncation rescue ($+4.0$ to $+4.5\,\mathrm{pp}$ across splits). Because $Y_{1.7}$ is unobserved at inference time on completed drafts, ranking rescueable $(Y_{1.7}=0, Y_8=1)$ pairs by $\hat{p}_8 - \hat{p}_{17}$ is markedly harder than detecting 1.7B errors alone ($\mathrm{AUC}=\aucRescueNet$ across MATH-500 vs.\ $\aucSmall$), leaving Tier-2 accuracy lift sensitive across splits ($+2.4\,\mathrm{pp}$ on Test vs.\ $0.0\,\mathrm{pp}$ on Validation).
+\end{enumerate}
+
+\subsection{Limitations and Future Directions}
+
+Four clear scope boundaries qualify these conclusions:
+\begin{enumerate}
+  \item \textbf{Decode-throughput latency model:} Equation~\eqref{eq:serial-lat} calibrates average $\mathrm{BS}=1$ decoding throughput from end-to-end single-request vLLM runs on one L4 GPU and scales offline replay linearly by output tokens; it does not separately model per-query prompt-prefill variance, continuous-batching queueing, or dual-model VRAM residency and switching overhead.
+  \item \textbf{Same-family capacity ceiling and finite validation size:} Pairing Qwen3-1.7B and Qwen3-8B under the same $2{,}048$-token cap limits rescue predictability and leaves Tier-2 accuracy margins sensitive on a $200$-item validation split.
+  \item \textbf{Fixed decoding budgets:} Our failure diagnoses for Thinking mode and Self-Refine apply strictly to the tested $4{,}096$-token cap and greedy single-model critique protocol, not to $16\mathrm{K}$--$32\mathrm{K}$ reasoning budgets or verifier-assisted revision loops.
+  \item \textbf{Single-benchmark static replay:} All comparisons replay one cached generation pass on MATH-500 and do not test semantic problem perturbations or multi-seed generation variance.
+\end{enumerate}
+
+Three natural next steps follow directly from these limits: benchmarking live dual-model serving (e.g., concurrent vLLM instances measuring end-to-end wall time and KV-cache memory pressure), evaluating routing stability under controlled surface perturbations such as GSM-Symbolic~\cite{mirzadeh2025gsmsymbolic}, and testing wider model capacity ratios (e.g., $0.6\mathrm{B} \to 32\mathrm{B}$) where conditional rescue predictability is higher.
+
+% =============================================================================
+% REFERENCES
+% =============================================================================
+\begin{thebibliography}{99}
+\footnotesize\raggedright
+\setlength{\itemsep}{0.8pt}
+\setlength{\parskip}{0pt}
+\bibitem{hendrycks2021math}
+D.~Hendrycks, C.~Burns, S.~Kadavath, A.~Arora, S.~Basart, E.~Tang, D.~Song, and J.~Steinhardt.
+Measuring mathematical problem solving with the MATH dataset.
+In \emph{NeurIPS Datasets and Benchmarks}, 2021.
+
+\bibitem{lightman2024verify}
+H.~Lightman, V.~Kosaraju, Y.~Burda, H.~Edwards, B.~Baker, T.~Lee, J.~Leike, J.~Schulman, I.~Sutskever, and K.~Cobbe.
+Let's verify step by step.
+In \emph{ICLR}, 2024.
+
+\bibitem{wang2023selfconsistency}
+X.~Wang, J.~Wei, D.~Schuurmans, Q.~Le, E.~Chi, S.~Narang, A.~Chowdhery, and D.~Zhou.
+Self-consistency improves chain of thought reasoning in language models.
+In \emph{ICLR}, 2023.
+
+\bibitem{madaan2023selfrefine}
+A.~Madaan, N.~Tandon, P.~Gupta, S.~Hallinan, L.~Gao, S.~Wiegreffe, U.~Alon, N.~Dziri, S.~Prabhumoye, Y.~Yang, et al.
+Self-Refine: Iterative refinement with self-feedback.
+In \emph{NeurIPS}, 2023.
+
+\bibitem{deepseek2025r1}
+DeepSeek-AI et al.
+DeepSeek-R1: Incentivizing reasoning capability in LLMs via reinforcement learning.
+\emph{arXiv:2501.12948}, 2025.
+
+\bibitem{chen2023frugalgpt}
+L.~Chen, M.~Zaharia, and J.~Zou.
+FrugalGPT: How to use large language models while reducing cost and improving performance.
+\emph{arXiv:2305.05176}, 2023.
+
+\bibitem{ong2025routellm}
+I.~Ong, A.~Almahairi, V.~Wu, W.-L.~Chiang, T.~Wu, J.~E.~Gonzalez, M.~W.~Kadous, and I.~Stoica.
+RouteLLM: Learning to route LLMs with preference data.
+In \emph{ICLR}, 2025.
+
+\bibitem{qwen2025qwen3}
+Qwen Team.
+Qwen3 Technical Report.
+\emph{arXiv:2505.09388}, 2025.
+
+\bibitem{holm1979simple}
+S.~Holm.
+A simple sequentially rejective multiple test procedure.
+\emph{Scandinavian Journal of Statistics}, 6(2):65--70, 1979.
+
+\bibitem{mirzadeh2025gsmsymbolic}
+I.~Mirzadeh, K.~Alizadeh, H.~Shahrokhi, O.~Tuzel, S.~Bengio, and M.~Farajtabar.
+GSM-Symbolic: Understanding the limitations of mathematical reasoning in large language models.
+In \emph{ICLR}, 2025.
+\end{thebibliography}
+
+% =============================================================================
+% APPENDIX
+% =============================================================================
+\clearpage
+\appendix
+\renewcommand{\thetable}{A\arabic{table}}
+\setcounter{table}{0}
+\renewcommand{\thefigure}{A\arabic{figure}}
+\setcounter{figure}{0}
+\section{Complete Configuration Sweep and Hyperparameter Sensitivity}
+\label{app:sweep}
+
+Table~\ref{tab:full-sweep} reports all 19 evaluated configurations on MATH-500, including amortized batch wall time, full 3-path majority voting, the two-stage Hurdle ablation, and the complete validation-locked budget sweep ($\beta \in \{12\%, 20\%, 25\%, 30\%, 40\%, 50\%\}$). The four auxiliary exact McNemar tests included in our 13-test Holm--Bonferroni family are: Router Val~12\% vs.\ 1.7B Single Pass ($+4.40\,\mathrm{pp}$, $p_H = 5.25 \times 10^{-6}$), Router Val~30\% vs.\ 3-Path Majority SC ($+2.00\,\mathrm{pp}$, $-3.71\,\mathrm{s}$, $p_H = 0.9912$), Self-Refine vs.\ 1.7B Single Pass overall ($+1.60\,\mathrm{pp}$, $p=0.0078$, $p_H=0.0625$), and Self-Refine vs.\ 1.7B on completed drafts ($n=\srCompletedN$, $+0.00\,\mathrm{pp}$, $p_H=1.00$).
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Exhaustive 19-configuration comparison on MATH-500 ($n=500$), including amortized offline batch time (Batch s).}
+  \label{tab:full-sweep}
+  \footnotesize
+  \resizebox{\linewidth}{!}{\input{tables/tableA1_full_sweep.tex}}
+\end{table}
+
+Table~\ref{tab:locked-points} and Figure~\ref{fig:lambda-grid} detail the validation-locked operating points and the $\lambda \times \text{budget}$ grid across Validation and Test. Across the five in-grid penalty values $\lambda \in [0, 0.002]$, held-out Test accuracy at the $20\%$ target varies by at most $0.6\,\mathrm{pp}$ ($75.0\%$--$75.6\%$), confirming low sensitivity to small changes in $\lambda$.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{Deployed Cost-Aware Router ($\lambda^*=\bestLambda$) operating points across Validation-locked target escalation budgets.}
+  \label{tab:locked-points}
+  \footnotesize
+  \input{tables/tableA2_locked_points.tex}
+\end{table}
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=1.0\linewidth]{figA1_lambda_budget_heatmap.pdf}
+  \caption{Sensitivity of Validation accuracy, Test accuracy, and Test estimated serial latency across latency penalty $\lambda$ and target escalation budget. The red outline marks the Validation-selected deployed setting ($\lambda^*=\bestLambda$, $20\%$ target); the dashed line separates the original five-value Validation grid (above) from out-of-grid checks (below).}
+  \label{fig:lambda-grid}
+\end{figure}
+
+\FloatBarrier
+\section{Representative Case Traces and Symbolic Grader Repairs}
+\label{app:traces}
+
+\textbf{Routing mechanism traces (MATH-500):}
+\begin{itemize}
+  \item \textbf{Tier-2 rescue and Self-Refine false confirmation (\texttt{test/prealgebra/1512}, Level~5):} Computing the area difference between concentric-circle regions (ground truth $7\pi$), 1.7B finishes in $530$ tokens with $33\pi$. Greedy Self-Refine endorses the misassigned regions and keeps $33\pi$. Our router scores $\hat{p}_{17}=0.616$, $\hat{p}_8=0.845$, $\Lat_8=38.1\,\mathrm{s}$ (net utility $0.172 > \tau_{0.20}$), escalates, and 8B recovers $7\pi$ in $601$ tokens.
+  \item \textbf{Tier-1 truncation rescue (\texttt{test/number\_theory/203}, Level~3):} Finding the least sum of distinct positive integers with product $84$ (ground truth $14$), 1.7B loops through factorizations and truncates at $2{,}048$ tokens with no boxed answer. Tier~1 escalates unconditionally; 8B finishes cleanly with $14$ in $1{,}496$ tokens.
+  \item \textbf{Selective skip of shared hard failure (\texttt{test/counting\_and\_probability/731}, Level~5):} Discussed in Section~\ref{sec:deciles} ($\hat{p}_{17}=0.063$, $\hat{p}_8=0.089$, $\Lat_8=107.6\,\mathrm{s}$); skipping avoids $85.9\,\mathrm{s}$ of failed 8B computation.
+\end{itemize}
+
+\textbf{Symbolic grader bug repairs (Section~\ref{sec:setup}):}
+\begin{itemize}
+  \item \textbf{Interval-union comma stripping (\texttt{test/intermediate\_algebra/1981}):} Model output \texttt{(2, 12) \textbackslash cup (12, 102)} vs.\ ground truth \texttt{(2,12) \textbackslash cup (12,102)}. The original parser stripped \texttt{12,102} to \texttt{12102}; restricting thousands-comma stripping to standalone numeric scalars restored exact equivalence.
+  \item \textbf{Matrix row-break stripping (\texttt{test/precalculus/1300}):} Model output $\mathbf{v} = (-1/3, 2/3, 5/3)^\top$ written with \texttt{\textbackslash frac} inside \texttt{\textbackslash begin\{pmatrix\}...\textbackslash end\{pmatrix\}} vs.\ ground truth with inline slashes. Parsing matrix environments before generic backslash cleanup preserved \texttt{\textbackslash\textbackslash} row delimiters and fixed all vector/matrix false negatives across splits.
+\end{itemize}
+
+\end{document}

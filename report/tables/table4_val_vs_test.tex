@@ -1,0 +1,13 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Validation ($n=200$)} & \multicolumn{3}{c}{Held-Out Test ($n=500$)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Policy & Esc. (\%) & Acc. (\%) & Lat. (s) & Esc. (\%) & Acc. (\%) & Lat. (s) \\
+\midrule
+Qwen3-1.7B Single Pass & 0.0 & 68.5 & 12.30 & 0.0 & 69.0 & 11.56 \\
+Truncation-Only Fallback (Tier 1) & 11.0 & 73.0 & 22.29 & 10.6 & 73.0 & 22.31 \\
+Naive ConfGate (Val 20\%) & 20.0 & 75.0 & 29.67 & 18.4 & 73.2 & 28.90 \\
+\textbf{Cost-Aware Router (Ours, Val 20\%)} & 20.0 & 73.0 & 26.09 & 24.6 & 75.4 & 27.28 \\
+Qwen3-8B Direct & 100.0 & 83.5 & 48.00 & 100.0 & 78.4 & 45.82 \\
+\bottomrule
+\end{tabular}

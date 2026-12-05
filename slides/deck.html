@@ -252,7 +252,7 @@
           </article>
           <article>
             <h2>Asymmetric Predictability</h2>
-            <p>Test AUC is <strong>0.89</strong> for detecting 1.7B errors and <strong>0.65</strong> for predicting an 8B rescue among those errors.</p>
+            <p>Test AUC is <strong>0.89</strong> for detecting 1.7B errors, <strong>0.73</strong> for $\hat p_8$ among 1.7B errors, and <strong>0.63</strong> for net-gain rescue ranking across MATH-500.</p>
           </article>
           <article class="case">
             <h2>Selective Skip Case: MATH-500 #731</h2>
@@ -272,7 +272,7 @@
     <div class="slide-body flow chart-summary statistics">
       <figure class="wide-plot stat-plot">
         <img src="assets/fig4_stat_slide.png" alt="Marginal intervals and paired accuracy differences">
-        <figcaption>Holm-Bonferroni adjusted across 13 pre-specified exact McNemar tests (9 primary Router @Val 20% comparisons plotted, with 4 auxiliary comparisons summarized in <a href="#slide-b5">Backup B5</a>).</figcaption>
+        <figcaption>Holm-Bonferroni adjusted across the 13-test exact McNemar family (9 primary Router @Val 20% comparisons plotted, with 4 auxiliary comparisons summarized in <a href="#slide-b5">Backup B5</a>).</figcaption>
       </figure>
       <div class="triptych under-rule">
         <article><h2>Why Pair the Tests?</h2><p>Marginal intervals summarize each method. McNemar’s test uses discordant outcomes on the same questions, so it can detect differences even when marginal intervals overlap.</p></article>
@@ -373,8 +373,8 @@
             <p><strong>Test.</strong> Of 70 completed drafts sent to 8B, 14 improved and two worsened (+12 net). Tier 1 added another 20 net correct from 53 escalations.</p>
           </article>
           <article>
-            <h2>8×5-Fold Dev CV</h2>
-            <p>At the 20% budget on 800 development items, the fixed logistic/logistic proxy reached 74.31% versus 74.09% with truncation plus random fill (+0.22 ± 0.55 pp across folds). The logistic/isotonic configuration reached 74.28% at 24.9 s.</p>
+            <h2>30× Stratified Dev Re-Splits</h2>
+            <p>Repeating 600/200 stratified splits 30 times inside the 800-item development set (zero Test access) yields a mean Val LatAUAC range of <strong>0.0047</strong> across $\lambda\in[0,0.002]$, confirming a flat penalty surface.</p>
           </article>
         </div>
       </div>
@@ -506,7 +506,7 @@
           <p>The four-state grader classifies every completion as correct, wrong, invalid format, or truncated.</p>
           <div class="audit-count"><strong>5,100</strong> completions audited</div>
           <ul class="points">
-            <li>Repairs changed 25 labels from wrong to correct across eight problems (4 Dev completions and 21 Test completions). The audit found zero false positives.</li>
+            <li>Repairs changed 25 labels from wrong to correct across eight problems (5 Dev completions [4 Train, 1 Val] and 20 Test completions). The audit found zero false positives.</li>
             <li>A relaxed-format sensitivity check yielded 5 additional Train completions scored correct, 0 on Val, and 11 on Test.</li>
           </ul>
         </article>

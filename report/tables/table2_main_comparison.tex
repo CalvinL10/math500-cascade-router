@@ -1,0 +1,18 @@
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Method & Dispatch & Esc. (\%) & Acc. (\%) & Trunc. (\%) & Mean Tok. & Est. Lat. (s) \\
+\midrule
+Qwen3-1.7B Single Pass & single & 0.0 & 69.00 & 10.6 & 777.4 & 11.56 \\
+1.7B Self-Refine & single & 0.0 & 70.60 & 0.4 & 1,173.1 & 17.45 \\
+Truncation-Only Fallback (Tier 1) & cascade & 10.6 & 73.00 & 5.4 & 955.5 & 22.31 \\
+Pre-Gen Direct (prompt len., Val 20\%) & direct & 21.8 & 72.60 & 10.6 & 757.2 & 22.95 \\
+1.7B Adaptive SC (2$\to$3 paths) & single & 0.0 & 73.80 & 5.0 & 1,950.6 & 29.01 \\
+1.7B Thinking (4K cap) & single & 0.0 & 56.80 & 42.2 & 3,151.1 & 49.02 \\
+Naive ConfGate (Val 20\%) & cascade & 18.4 & 73.20 & 8.2 & 1,064.7 & 28.90 \\
+Naive ConfGate (matched $k=123$) & cascade & 24.6 & 74.00 & 8.8 & 1,130.6 & 32.88 \\
+\midrule
+\textbf{Cost-Aware Router (Ours, Val 20\%)} & cascade & \textbf{24.6} & \textbf{75.40} & \textbf{5.6} & \textbf{1,037.9} & \textbf{27.28} \\
+\midrule
+Qwen3-8B Direct & direct & 100.0 & 78.40 & 9.6 & 759.4 & 45.82 \\
+\bottomrule
+\end{tabular}

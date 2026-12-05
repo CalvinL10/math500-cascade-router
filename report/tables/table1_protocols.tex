@@ -1,0 +1,11 @@
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Strategy & Mode / Decoding & Cap & L4 Speed & Mean Tok. & Est. Lat. (s) & Acc. (\%) \\
+\midrule
+Qwen3-1.7B Single Pass & Non-think, greedy ($T=0$) & 2,048 & 67.24 & 777.4 & 11.56 & 69.00 \\
+1.7B Self-Refine & Non-think, greedy 2-stage & 512+2K & 67.24 & 1173.1 & 17.45 & 70.60 \\
+1.7B Adaptive SC (2$\to$3) & Non-think, $T=0.7$, $p=0.8$ & 2,048 & 67.24 & 1950.6 & 29.01 & 73.80 \\
+1.7B Thinking (4K) & Thinking, $T=0.6$, $p=0.95$ & 4,096 & 64.29 & 3151.1 & 49.02 & 56.80 \\
+Qwen3-8B Direct & Non-think, greedy ($T=0$) & 2,048 & 16.57 & 759.4 & 45.82 & 78.40 \\
+\bottomrule
+\end{tabular}

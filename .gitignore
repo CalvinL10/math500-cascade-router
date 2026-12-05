@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .pytest_tmp/
 pytest_tmp/
+.pytest-*/
 
 # Local OS & editor files
 .DS_Store
@@ -26,3 +27,13 @@ slides/preview_pdf/
 
 # Personal stage speaking notes (kept locally, excluded from public repo)
 slides/speaker_cue_cards.*
+
+# LaTeX build intermediates & rendered report page previews
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/preview_pdf/
