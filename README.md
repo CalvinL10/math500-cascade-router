@@ -1,5 +1,8 @@
 # Cost-Aware Two-Tier LLM Cascade Routing on MATH-500
 
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](requirements.txt)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 This project evaluates a cost-aware cascade from Qwen3-1.7B to Qwen3-8B on MATH-500 (n = 500). The evaluation uses strictly disjoint 600/200 Dev Train/Val splits and an audited four-state symbolic grader (correct, wrong, invalid, truncated).
 
 [Final Report PDF](report/MATH550_Final_Report_Zishun_Liu.pdf) · [Presentation PDF](slides/math550_presentation.pdf) · [Comparison table](outputs/phase2_3/main_comparison_table.md) · [Statistical tests](outputs/phase2_3/statistical_tests.md) · [Figures](outputs/phase2_3/figures/)
@@ -24,6 +27,14 @@ This project evaluates a cost-aware cascade from Qwen3-1.7B to Qwen3-8B on MATH-
 | Naive ConfGate (Matched k=123) | cascade | 24.6 | 74.00 | 8.8 | 1130.6 | 32.88 |
 | Cost-Aware Router (Ours, Val 20%) | cascade | 24.6 | 75.40 | 5.6 | 1037.9 | 27.28 |
 | Qwen3-8B Direct | direct | 100.0 | 78.40 | 9.6 | 759.4 | 45.82 |
+
+## Visual summary
+
+![Accuracy vs. estimated serial latency Pareto frontier on MATH-500](outputs/phase2_3/figures/fig1_pareto_frontier.png)
+
+![Two-tier cascade mechanism decomposition across truncated and completed drafts](outputs/phase2_3/figures/fig2_mechanism_decomposition.png)
+
+Additional diagnostics and sensitivity plots are available in [outputs/phase2_3/figures/](outputs/phase2_3/figures/) and [outputs/phase2_3/supplementary/](outputs/phase2_3/supplementary/).
 
 ## Repository tree
 
@@ -68,3 +79,7 @@ The replay uses the cached completions and checked-in splits. The optional Colab
 1. Estimated serial latency scales output tokens linearly using average L4 BS = 1 throughput from 25 end-to-end timing runs across 10 pilot prompts; it does not separately model per-query prefill variance, queueing, or model-switching overhead. The router has lower estimated latency than both 8B Direct and Adaptive SC within the crossover band 1.56 < r < 4.50.
 2. Completed-draft routing accuracy varies across splits (0 net gain on Validation vs. +12 on Test), reflecting finite validation size and same-family capacity limits.
 3. Accuracy comes from static replay of cached completions on one benchmark under the repaired four-state grader.
+
+## License
+
+Source code and analysis scripts in this repository are licensed under the [MIT License](LICENSE). Upstream MATH-500 benchmark problems and cached model generations remain governed by their respective upstream licenses and terms.
