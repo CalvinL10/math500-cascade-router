@@ -49,7 +49,7 @@ project/
   report/               LaTeX final report source, generated tables, vector figures, and PDF
   notebooks/             Colab data collection and environment preflight
   slides/               16-page HTML/CSS presentation source and PDF builder
-  tests/                Regression and end-to-end tests
+  tests/                Regression and end-to-end tests (80 collected pytest cases)
   requirements.txt      Lightweight local dependencies
 ```
 
